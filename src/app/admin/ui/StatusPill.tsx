@@ -71,7 +71,28 @@ function Mark({ mark }: { mark: PillLook["mark"] }) {
 }
 
 // A status is a pill, and pills are never pressed. When a refresh changes
-// a visit's status the colours cross-fade (the row stays where it is).
+// a status the colours cross-fade (the row stays where it is). Any status
+// of the dashboard, given its look — the Appointments tab's "Paid" too.
+export function Pill({
+  tone,
+  mark,
+  children,
+}: {
+  tone: PillLook["tone"];
+  mark: PillLook["mark"];
+  children: ReactNode;
+}) {
+  return (
+    <span
+      className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border py-[3px] pl-2 pr-2.5 text-[13px] font-semibold transition-colors duration-300 ${TONE[tone]}`}
+    >
+      <Mark mark={mark} />
+      {children}
+    </span>
+  );
+}
+
+// A visit's status.
 export default function StatusPill({
   status,
   children,
@@ -79,13 +100,5 @@ export default function StatusPill({
   status: CheckinStatus;
   children: ReactNode;
 }) {
-  const look = pillLook(status);
-  return (
-    <span
-      className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border py-[3px] pl-2 pr-2.5 text-[13px] font-semibold transition-colors duration-300 ${TONE[look.tone]}`}
-    >
-      <Mark mark={look.mark} />
-      {children}
-    </span>
-  );
+  return <Pill {...pillLook(status)}>{children}</Pill>;
 }

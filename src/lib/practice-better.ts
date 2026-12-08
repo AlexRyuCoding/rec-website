@@ -148,10 +148,13 @@ export interface PbClientRecord {
   };
 }
 
+// `token`: one already had by the caller, so many records in a row cost one
+// sign-in instead of one each. Without it, a fresh one is fetched.
 export async function fetchClientRecord(
-  recordId: string
+  recordId: string,
+  token?: string
 ): Promise<PbClientRecord | null> {
-  const token = await getPbToken();
+  token ??= await getPbToken();
   const res = await fetchWithTimeout(
     `${PB_BASE}/consultant/records/${encodeURIComponent(recordId)}`,
     { headers: { Authorization: `Bearer ${token}` } },
@@ -174,8 +177,11 @@ const SESSIONS_MAX_PAGES = 4;
  * `complete` is false if there were more than could be fetched. Throws if
  * Practice Better cannot be reached or refuses.
  *
- * Costs one token request plus one request per 100 sessions; callers go
- * through the shared cache in expected-server.ts, never straight here.
+ * Costs one token request plus one request per 100 sessions. The Expected
+ * list calls it only through the shared cache in expected-server.ts; the
+ * dashboard's Appointments list (appointments-server.ts) calls it straight,
+ * for any one day, because it may keep nothing — fees and notes are never
+ * stored — and it loads only while the tab is open.
  */
 export async function fetchDaySessionItems(
   now: Date

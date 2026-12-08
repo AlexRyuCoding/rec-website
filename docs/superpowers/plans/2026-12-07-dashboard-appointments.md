@@ -124,14 +124,25 @@ const isInsuranceServiceName = (name) =>
 | G6 | `fee amounts above zero that are multiples of 100` is n/n or nearly (the fee is in cents, as Practice Better's spec says) | continue | **STOP — back to the owner** (the unit of the fee is not what the spec says) |
 | G7 | `internal notes containing "<"` | `noteText` (Task 3) is exercised by real data — say so in the PR | nothing changes (`noteText` is built either way) |
 
---- | --- | --- | --- |
-| G1 | `internalNotesHistory` present in the LIST | continue | **STOP — back to the owner** (spec: changes the design) |
-| G2 | `fee` and `paymentStatus` present in the LIST | continue | **STOP — back to the owner** |
-| G3 | fetched records: `profile.healthInsuranceProfile` `present` ≥ 1 (a `null` or an absent key is not "present"; if only the top-level probe is ever present, STOP — the app reads `profile.…`) | Task 4 as written | **STOP — back to the owner** (the flag has no source) |
-| G4 | the record INSIDE a session: `profile.healthInsuranceProfile` `present` ≥ 1 | Task 4 variant "embedded" | Task 4 variant "look-up" |
-| G5 | `fee kinds` for insurance services: mostly above zero | nothing changes | tell the owner in the PR: the note fallback will be the usual case |
-
 ---
+
+### GATE RESULT — 2026-12-07 (the owner ran the shape check for the clinic day 2026-12-04)
+
+Conclusions only; the counts stay out of this public repository.
+
+| | Answer | What follows |
+| --- | --- | --- |
+| G1 | yes — the list carries the internal notes exactly as the single reply does; every entry has a string `notes` | continue |
+| G2 | yes — `fee` is an object on every session. `paymentStatus` is the word `paid` or is NOT SENT at all; `unpaid` and `partial` did not occur | continue — see the ruling below |
+| G3 | yes — a client record fetched by itself carries `profile.healthInsuranceProfile` with policies and payer names; a patient with none has NO such key | Task 4 as written |
+| G4 | no — the record inside a session never carries the insurance | Task 4 is the "look-up" variant only; the "embedded" variant is not built |
+| G5 | about half of the insurance appointments have a fee above zero; the rest are $0 with the co-pay in the internal note | the "(from note)" fallback is an everyday case, not a rarity — say so in PR B |
+| G6 | yes — the fee is in cents (the amounts that are not whole dollars fit the clinic's $112.50 service) | continue |
+| G7 | no note contains "<" | `noteText` is built all the same |
+
+**Ruling after the gate — the Paid column.** The owner asked for "a boolean for if it's been paid", and Practice Better sends `paid` or nothing. So an appointment with no payment status is shown as **Not paid** (the same look as Unpaid), not as "—". `unpaid` and `partial` keep their own words if Practice Better ever sends them. `DayAppointment.paymentStatus` stays `null` in the data; only the page words it.
+
+**Request cost, re-checked with real numbers:** a clinic day has roughly twenty insurance patients, so the first load makes about twenty record look-ups (four at a time), and every later load re-asks only the patients with no insurance on file. Well inside 10,000 a day.
 
 # Part 2 — PR B: the feature (a FRESH branch `dashboard-appointments-tab` from `origin/main` after PR A is merged — PRs are squash-merged, never reuse PR A's branch)
 
@@ -160,8 +171,6 @@ export interface DayAppointment {
   noShow: boolean;
   internalNotes: string[];       // this appointment's own, newest first
   bookingNote: string | null;
-  // Only with G4 = yes: what the record inside the session says.
-  embeddedInsurance: InsuranceFound | null;
 }
 
 export interface InsuranceFound { onFile: boolean; payer: string | null }
@@ -251,7 +260,6 @@ Rules the tests pin (each is one `it`, named for the rule):
     - `fee` is `feeShown(...)` of that appointment's own notes.
   - `parseDay` (NOW = 10:00 on 2026-12-07 in the clinic): `null` → `"2026-12-07"`; `"2026-12-06"` → itself; `"2026-02-30"`, `"12/07/2026"`, `"2026-12-7"`, `""`, a day 367 days away → `null`; at 23:30 clinic time on Dec 7 (07:30Z Dec 8) `null` → `"2026-12-07"`.
   - `stepDay` **(Review Focus 3)**: `("2026-12-07", 1)` → `"2026-12-08"`; `("2026-12-31", 1)` → `"2027-01-01"`; `("2027-03-14", 1)` → `"2027-03-15"` and `("2027-11-07", 1)` → `"2027-11-08"` (clock-change days); `("2026-03-01", -1)` → `"2026-02-28"`.
-  - `embeddedInsurance`: with G4 = yes, a session whose `clientRecord.profile.healthInsuranceProfile.policies` has one policy → `{ onFile: true, payer }`, and one with none → `{ onFile: false, payer: null }`; with G4 = no it is always `null` (and the test says so).
   - `clinicNoon("2026-12-07")` falls on `"2026-12-07"` in `CLINIC_TZ`; so does `clinicNoon("2027-03-14")`.
 - [ ] **Step 2: Run `npx vitest run src/lib/appointments.test.ts`.** Expected: FAIL, module not found.
 - [ ] **Step 3: Implement `src/lib/appointments.ts`.** Follow `parsePbSessions` in `src/lib/expected.ts` for the defensive reading. `copayFromNote` uses the pattern of Task 2 verbatim. `noteText`: block tags (`</p>`, `<br>`, `</div>`, `</li>`) become line breaks, other tags are removed, the five entities `&amp; &lt; &gt; &quot; &#39;` and `&nbsp;` are decoded AFTER tags are removed, runs of 3+ line breaks become 2, each line trimmed. `stepDay` does its arithmetic on a UTC date, never by adding 24 hours to a local one. `clinicNoon(day)` is `new Date(`${day}T20:00:00.000Z`)`. Money rounds to a whole cent. Header comment in the file's voice: what the list is for, "Pure", and the two anti-goals (unknown is not $0; `sessionNotes` is never read).
@@ -298,8 +306,7 @@ Behaviour:
 - `fetchDay(clinicNoon(day))`; a throw → `PracticeBetterUnavailable`. Then `parsePbAppointments(items, day)`.
 - Names: one query, `patients` `select("id, first_name, last_name, pb_client_id").in("pb_client_id", ids)`; an error throws `Error("patients fetch failed")` (the route answers "Database error"). `patientIds` = the ids of the patients matched (for the audit row), without duplicates.
 - Insurance, only for appointments where `isInsuranceService(service)` and `pbClientId` is set, each patient once:
-  - **variant "embedded" (G4 = yes):** use `embeddedInsurance` from the parser; no request. (`parsePbAppointments` fills it with `insuranceFromRecord(item.clientRecord)`; in the look-up variant it stays `null` and is not read.)
-  - **variant "look-up" (G4 = no):** for each patient not in the memo, `fetchRecord(pbClientId)` → `insuranceFromRecord`. At most `INSURANCE_LOOKUPS_AT_ONCE` running; the whole round stops starting new look-ups after `INSURANCE_LOOKUP_BUDGET_MS` and waits no longer than that for those running. A throw, a `null` record, an answer of `null`, or one not finished in time → no entry (the row is "unknown").
+  - for each patient not in the memo, `fetchRecord(pbClientId)` → `insuranceFromRecord`. At most `INSURANCE_LOOKUPS_AT_ONCE` running; the whole round stops starting new look-ups after `INSURANCE_LOOKUP_BUDGET_MS` and waits no longer than that for those running. A throw, a `null` record, an answer of `null`, or one not finished in time → no entry (the row is "unknown"). (The record inside a session never carries the insurance — gate G4 — so it is not read for this.)
   - The memo remembers only `onFile: true` answers (`pbClientId → payer`), only for the clinic day they were learnt on (`clinicDayBounds(new Date(nowMs)).day`); a "no" is asked again on every load. At 2,000 entries it is emptied.
 - Nothing is written to the database. Nothing is logged except `console.error("PB appointments fetch failed")` and `console.error("PB insurance lookup failed")` — fixed strings, no id, no status text.
 
@@ -319,7 +326,7 @@ Behaviour:
   - `"writes nothing"` — after a load the fake database's tables are unchanged (no `day_schedule_cache` row, no audit row).
   - `"logs no patient data"` — spy on `console.error`; with a failing look-up, every logged argument is one of the two fixed strings.
 - [ ] **Step 2: Run `npx vitest run src/lib/appointments-server.test.ts`.** Expected: FAIL, module not found.
-- [ ] **Step 3: Implement** per "Behaviour", in the variant G4 chose (state the variant and the gate's line in the file's header comment). The default `fetchRecord` is `fetchClientRecord`.
+- [ ] **Step 3: Implement** per "Behaviour" (say in the file's header comment that the insurance is looked up on the patient's own record because the record inside a session does not carry it — checked against Practice Better on 2026-12-07). The default `fetchRecord` is `fetchClientRecord`.
 - [ ] **Step 4: Run the test.** Expected: PASS.
 - [ ] **Step 5: Commit** — `feat(appointments): one day's list — names from our table, insurance on file from Practice Better`.
 
@@ -363,7 +370,7 @@ Behaviour:
 export function Pill(props: { tone: PillLook["tone"]; mark: PillLook["mark"]; children: ReactNode }): JSX.Element;
 
 // appointment-look.ts (pure)
-export function paymentLook(status: PaymentStatus): { look: PillLook; label: string };
+export function paymentLook(status: PaymentStatus | null): { look: PillLook; label: string };
 export function insuranceLook(status: InsuranceStatus): { look: PillLook | null; label: string };
 export function summaryLine(reply: Pick<AppointmentsReply, "rows" | "cancelled">): string;
 export const REFRESH_MS = 5 * 60_000;
@@ -377,12 +384,13 @@ Pinned looks and words (existing tones only — no new theme variable):
 | paid | `finished` | `check` | Paid |
 | partial | `next` | `dot` | Partly paid |
 | unpaid | `waiting` | `dot` | Unpaid |
+| no status sent (`null`) | `waiting` | `dot` | Not paid |
 | insurance none | `open` | `alert` | No insurance on file |
 | insurance on file | — (plain text) | — | On file · {payer} / On file |
 | insurance unknown | — (plain text, `text-ui-text-3`) | — | Could not check |
 
 - [ ] **Step 1: Write the failing tests** (`appointment-look.test.ts`):
-  - the three payment looks have three different tones, and `paid` carries the `check` mark;
+  - the three payment looks have three different tones, and `paid` carries the `check` mark; `paymentLook(null)` is `Not paid` with the look of `unpaid` (Practice Better sends `paid` or nothing — gate G2);
   - `insuranceLook("none")` is `{ tone: "open", mark: "alert" }` with `"No insurance on file"`; `"on_file"` and `"unknown"` have no pill (`look: null`) and the words above;
   - `summaryLine`: 14 rows, 1 with `insurance.status === "none"`, `cancelled: 2` → `"14 appointments · 1 without insurance on file · 2 cancelled are not shown"`; with neither → `"14 appointments"`; one row → `"1 appointment"`; none → `"No appointments on this day"`; two "none" rows of the same patient count twice (it counts rows).
   - `StatusPill.test.ts` still passes unchanged.
@@ -394,7 +402,7 @@ Pinned looks and words (existing tones only — no new theme variable):
     - Time in `CLINIC_TZ` (`"9:00 am"`). Patient: the name; a `Tag` "No-show" when `noShow`.
     - Service: the name as sent; the practitioner under it (`text-ui-text-2`); "Booking note: …" under that when there is one.
     - Fee: `formatMoney(cents)` + `" (from note)"` when `fromNote`; "—" when `cents === null`. Tabular numbers, right-aligned.
-    - Paid: `Pill` per `paymentLook`; "—" when null.
+    - Paid: `Pill` per `paymentLook` (a `null` status reads "Not paid"); "—" only for a group session.
     - Insurance: per `insuranceLook`; empty when `row.insurance === null`.
     - Internal notes: each note in its own block, newest first, `whitespace-pre-wrap break-words`, the column at least 16rem and never wider than the space left **(Review Focus 1)** — a 2,000-character note wraps and does not widen the page.
   - Every row is rendered the same way: no class depends on the fee or on the payment status other than the pill itself.
