@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createInsuranceMemo } from "./appointments-server";
 import { createBriefMemo, loadBrief } from "./brief-server";
+import {
+  fetchClientRecord,
+  fetchFormRequestItems,
+  getPbToken,
+} from "./practice-better";
 import { fakeSupabase } from "./testing/fake-supabase";
 
 // 8 December 2026, 10:00 in the clinic (UTC-8).
@@ -451,5 +456,120 @@ describe("loadBrief", () => {
       },
     });
     expect(reply.today!.insurance).toEqual({ none: 0, unknown: 2 });
+  });
+
+  it("an incomplete task list: no receipt is asked for, none is signed", async () => {
+    const db = fakeSupabase({ patients: [patient(4)] });
+    const fetchForms = vi.fn(forms({ "pb-4": [receipt(true)] }));
+    const { reply } = await loadBrief(db.client, NOW, {
+      ...base(),
+      fetchDay: list([]),
+      fetchTasks: list([task("t4", "pb-4")], false),
+      fetchForms,
+    });
+    expect(fetchForms).not.toHaveBeenCalled();
+    expect(reply.herbal!.complete).toBe(false);
+    expect(reply.herbal!.orders.map((o) => o.receiptSigned)).toEqual([false]);
+  });
+
+  it("a herbal task with no client, or no order day, is not asked about", async () => {
+    const db = fakeSupabase({ patients: [patient(5)] });
+    const fetchForms = vi.fn(forms({ "pb-5": [receipt(true)] }));
+    const { reply } = await loadBrief(db.client, NOW, {
+      ...base(),
+      fetchDay: list([]),
+      fetchTasks: list([
+        task("t1", null),
+        task("t2", "pb-5", { notes: null, dateCreated: null }),
+      ]),
+      fetchForms,
+    });
+    expect(fetchForms).not.toHaveBeenCalled();
+    expect(reply.herbal!.orders.map((o) => o.receiptSigned)).toEqual([
+      false,
+      false,
+    ]);
+  });
+
+  it("a receipt look-up that throws leaves the order not signed", async () => {
+    quiet();
+    const db = fakeSupabase({ patients: [patient(4)] });
+    const { reply } = await loadBrief(db.client, NOW, {
+      ...base(),
+      fetchDay: list([]),
+      fetchTasks: list([task("t4", "pb-4")]),
+      fetchForms: async () => {
+        throw new Error("down");
+      },
+    });
+    expect(reply.herbal!.orders[0].receiptSigned).toBe(false);
+  });
+
+  it("jobs run in the order forms, insurance, receipts", async () => {
+    const db = fakeSupabase({ patients: [1, 2, 4].map(patient) });
+    const order: string[] = [];
+    await loadBrief(db.client, NOW, {
+      ...base(),
+      fetchDay: list([
+        session("s2", "pb-2", "09:00", INS_FOLLOW),
+        session("s1", "pb-1", "10:00", INITIAL),
+      ]),
+      fetchTasks: list([task("t4", "pb-4")]),
+      fetchForms: async (id) => {
+        order.push(`forms ${id}`);
+        return { items: [], complete: true };
+      },
+      fetchRecord: async (id) => {
+        order.push(`record ${id}`);
+        return withNone;
+      },
+    });
+    expect(order).toEqual(["forms pb-1", "record pb-2", "forms pb-4"]);
+  });
+
+  describe("the default fetchers", () => {
+    const wire = () => {
+      vi.mocked(getPbToken).mockReset().mockResolvedValue("tok");
+      vi.mocked(fetchFormRequestItems)
+        .mockReset()
+        .mockResolvedValue({
+          items: [request("Intake", true)],
+          complete: true,
+        });
+      vi.mocked(fetchClientRecord)
+        .mockReset()
+        .mockResolvedValue(withNone as never);
+    };
+
+    it("one new patient and one insurance appointment: the look-ups sign in exactly once", async () => {
+      wire();
+      const db = fakeSupabase({ patients: [patient(1), patient(2)] });
+      const { reply } = await loadBrief(db.client, NOW, {
+        ...base(),
+        fetchDay: list([
+          session("s1", "pb-1", "09:00", INITIAL),
+          session("s2", "pb-2", "10:00", INS_FOLLOW),
+        ]),
+        fetchTasks: list([]),
+      });
+      expect(getPbToken).toHaveBeenCalledTimes(1);
+      expect(fetchFormRequestItems).toHaveBeenCalledWith("pb-1", "tok");
+      expect(fetchClientRecord).toHaveBeenCalledWith("pb-2", "tok");
+      expect(reply.today!.newPatients[0].forms).toEqual({ status: "complete" });
+      expect(reply.today!.insurance).toEqual({ none: 1, unknown: 0 });
+    });
+
+    it("a day with no sessions and no tasks never signs in for look-ups", async () => {
+      wire();
+      const db = fakeSupabase({ patients: [] });
+      await loadBrief(db.client, NOW, {
+        ...base(),
+        fetchDay: list([]),
+        fetchTasks: list([]),
+      });
+      expect(getPbToken).not.toHaveBeenCalled();
+      expect(fetchFormRequestItems).not.toHaveBeenCalled();
+      expect(fetchClientRecord).not.toHaveBeenCalled();
+    });
   });
 });

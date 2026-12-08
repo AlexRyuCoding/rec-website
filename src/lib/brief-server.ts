@@ -228,8 +228,11 @@ export async function loadBrief(
       );
     }
   }
+  // An incomplete task list cannot say "exactly one": another order may be
+  // among the tasks not read, and its receipt would mark this one signed.
   const receiptTasks = herbalTasks.filter(
     (t) =>
+      tasksRead?.complete === true &&
       t.pbClientId !== null &&
       ordersPerClient.get(t.pbClientId) === 1 &&
       orderDay(t) !== null
