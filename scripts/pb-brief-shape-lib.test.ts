@@ -78,7 +78,23 @@ const sessions = [
   { id: `${S}-s4`, service: { name: S }, clientRecord: { id: `${S}-E` } },
 ];
 
-const okList = (items: unknown[], hasMore = false) => ({
+type Check = {
+  kind?: string;
+  ok: boolean;
+  failure: string | null;
+  items: unknown[] | null;
+  hasMore?: boolean;
+  askedId?: string;
+};
+type Input = {
+  taskLists: Check[];
+  sessions: unknown[];
+  sessionsCheck?: { ok: boolean; failure?: string | null };
+  formChecks: Check[];
+  receiptChecks: Check[];
+};
+
+const okList = (items: unknown[], hasMore = false): Check => ({
   ok: true,
   failure: null,
   items,
@@ -105,7 +121,7 @@ const formsB = okList([
   { form: { name: `Intake ${S}` }, completed: "yes", dateCreated: S },
 ]);
 
-const input = () => ({
+const input = (): Input => ({
   taskLists: [
     { kind: "any", ...okList(tasks) },
     { kind: "consultant", ...okList(tasks.slice(0, 1), true) },
@@ -115,7 +131,7 @@ const input = () => ({
   formChecks: [formsA],
   receiptChecks: [formsA, formsB],
 });
-const out = (i = input()) => summarizeBriefShape(i as never).join("\n");
+const out = (i: Input = input()) => summarizeBriefShape(i).join("\n");
 
 describe("summarizeBriefShape", () => {
   it("never prints a value from the data", () => {
@@ -230,25 +246,24 @@ describe("summarizeBriefShape", () => {
     const odd = f(`${S} secret body`);
     expect(odd).toContain("sessions today: failed (no response)");
     expect(odd).not.toMatch(/SENTINEL|secret/);
-    const forms = { ...input(), formChecks: [{ ok: false, failure: S }] };
+    const forms = {
+      ...input(),
+      formChecks: [{ ok: false, failure: S, items: null }],
+    };
     expect(out(forms)).toContain(
       "Initial Visit patient 1: failed (no response)"
     );
   });
 
   it("counts the requests that belong to the patient asked for", () => {
-    const mk = (id: string) => ({ ...formsA, askedId: id });
-    formsA.items[1] = {
-      ...formsA.items[1],
-      clientRecord: { id: `${S}-X` },
-    } as never;
-    (formsA.items[0] as Record<string, unknown>).clientRecord = {
-      id: `${S}-A`,
-    };
-    const text = out({ ...input(), formChecks: [mk(`${S}-A`)] });
+    const ofPatient = (id: string): Check => ({
+      ...okList([{ clientRecord: { id } }, { clientRecord: { id: `${S}-X` } }]),
+      askedId: `${S}-A`,
+    });
+    const text = out({ ...input(), formChecks: [ofPatient(`${S}-A`)] });
     expect(text).toContain("  for the patient asked: 1 of 2");
     expect(text).not.toMatch(/SENTINEL/);
-    expect(out({ ...input(), formChecks: [formsA] })).toContain(
+    expect(out({ ...input(), formChecks: [ofPatient(`${S}-B`)] })).toContain(
       "  for the patient asked: 0 of 2"
     );
   });
