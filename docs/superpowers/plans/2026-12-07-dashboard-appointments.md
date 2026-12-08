@@ -116,7 +116,7 @@ const isInsuranceServiceName = (name) =>
 
 | | Question, and the output line that answers it | If yes | If no |
 | --- | --- | --- | --- |
-| G1 | The LIST carries internal notes as the single reply does: `single session internalNotesHistory: in the list array (…) | by itself array (…)` say the same thing, and `internal note entries with a string "notes"` is n/n. (If that day's notes are all `none`, run a day that has one.) | continue | **STOP — back to the owner** (spec: changes the design) |
+| G1 | The LIST carries internal notes as the single reply does: the line `single session internalNotesHistory:` says the same for "in the list" and "by itself" (for example `array (one)` both times), and `internal note entries with a string "notes"` is n/n. (If that day's notes are all `none`, run a day that has one.) | continue | **STOP — back to the owner** (spec: changes the design) |
 | G2 | `fee` and `paymentStatus` are present in the LIST (the field table), `fee` is an `object`, and `paymentStatus kinds` shows no `other word` | continue | **STOP — back to the owner** |
 | G3 | fetched records: `profile.healthInsuranceProfile` `present` ≥ 1 and `policies` `one`/`several` ≥ 1 (a `null` or an absent key is not "present"; if only the top-level probe is ever present, STOP — the app reads `profile.…`) | Task 4 as written | **STOP — back to the owner** (the flag has no source) |
 | G4 | `insurance patients, the record inside the session and the record fetched by itself agree on having a policy` is m/m with m ≥ 1, AND at least one of them has a policy | Task 4 variant "embedded" | Task 4 variant "look-up" |
