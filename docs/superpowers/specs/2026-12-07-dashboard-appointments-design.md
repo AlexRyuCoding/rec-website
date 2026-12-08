@@ -20,6 +20,13 @@ in one look.
   appointment's fee is not filled in, the amount comes from that note.
 - No rule about which services show insurance: show what the appointment
   carries.
+- (2026-12-07) For an insurance patient the appointment's fee SHOULD hold
+  the co-pay. When it does not, the internal note has it. So: the fee
+  first, the note second.
+- Each appointment has its own internal note(s). Notes are never taken
+  from another appointment. A past day's appointments (with their own
+  notes) are looked at only by opening that day — for charging a visit
+  after the fact.
 
 ## Goals
 
@@ -108,26 +115,25 @@ Setup · Log. `?tab=appointments` opens it directly.
 ‹  Mon, Dec 7 · Today  ›                      Updated 2:14 pm  [Refresh]
 14 appointments · 6 to collect · 2 cancelled are not shown
 
-TIME      PATIENT        SERVICE · PRACTITIONER      FEE    CO-PAY       PAID
-9:00 am   Ann Licater    Acupuncture · Dr. Bob Ryu   $0     $10 (note)   ● Unpaid
+TIME      PATIENT        SERVICE · PRACTITIONER      FEE               PAID
+9:00 am   Ann Licater    Acupuncture · Dr. Bob Ryu   $10               ● Unpaid
           Aetna · co-pay $10 · deductible $500
           Dr. Bob XX | COPAY $10 | Visit 4/5 | Expires 12/10/2026
-9:30 am   Sam Ortiz      Initial visit · Dr. Bob Ryu $120   —            ✓ Paid
-10:00 am  Lee Tran       Follow-up · Dr. Bob Ryu     $0     —            —
+9:30 am   Sam Ortiz      Initial visit · Dr. Bob Ryu $120              ✓ Paid
+10:00 am  Kim Park       Acupuncture · Dr. Bob Ryu   $10 (from note)   ● Unpaid
+          Dr. Bob XX | COPAY $10 | Visit 2/5 | Expires 1/15/2027
+10:30 am  Lee Tran       Follow-up · Dr. Bob Ryu     $0                —
 ```
 
-- **Fee** is the appointment's fee from Practice Better. **Co-pay** is
-  the amount found in the internal note (see below), marked "(note)".
-  Both are always shown side by side; the page never picks one for the
-  owner.
-- The **amount that decides** a row is the co-pay from the note when the
-  note has one (the owner's own source for insurance patients — so a
-  $120 fee beside `COPAY $0` is nothing to collect); otherwise the fee.
+- **Fee** is one amount per row — the owner's order: the appointment's
+  fee from Practice Better when it is more than $0; when the fee is $0
+  or was not sent, the co-pay found in this appointment's internal note,
+  marked "(from note)"; otherwise the fee as sent ("$0"), or "—" when
+  none was sent. The note is on the row either way.
 - **To collect** (the row stands out, and is counted in the summary): the
   appointment is unpaid or partly paid — or has no payment status — AND
-  the deciding amount is more than $0.
-- **Nothing to collect** (the row is quiet): paid; or the deciding
-  amount is $0.
+  that amount is more than $0.
+- **Nothing to collect** (the row is quiet): paid; or the amount is $0.
 - **Unknown**: no fee was sent and the note has no co-pay. Shown as "—",
   neither standing out nor quiet.
 - The co-payment on an insurance policy is shown on the insurance line
@@ -138,8 +144,9 @@ TIME      PATIENT        SERVICE · PRACTITIONER      FEE    CO-PAY       PAID
   Practice Better recorded none.
 - **Insurance**: for each policy on the appointment, the payer's name,
   co-payment and deductible. The line is absent when there is none.
-- **Notes**: the newest internal note in full; earlier ones behind
-  "Earlier notes (2)". The booking note (by the practitioner or the
+- **Notes**: this appointment's newest internal note in full; if the
+  same appointment has more than one, the others behind "Earlier notes
+  (2)". Never a note from another appointment. The booking note (by the practitioner or the
   client), if there is one, on its own line, labelled "Booking note".
 - A **no-show** appointment carries a "No-show" tag. **Cancelled**
   appointments are left out and counted in the summary line.
@@ -153,8 +160,9 @@ TIME      PATIENT        SERVICE · PRACTITIONER      FEE    CO-PAY       PAID
 
 Pure and tested (`copayFromNote`): the first amount that follows the word
 "copay" / "co-pay" / "co pay", any capitals, with or without `$`, `:` or
-a space — `COPAY $10`, `Copay: 10.50`, `co-pay $0`. It is looked for in
-the NEWEST internal note only — the one shown open on the row. Earlier
+a space — `COPAY $10`, `Copay: 10.50`, `co-pay $0`. It is only looked
+for when the appointment's fee is $0 or missing, and only in that
+appointment's NEWEST internal note — the one shown open on the row. Earlier
 entries are never searched: it is not known whether Practice Better's
 history is separate notes or the earlier wordings of one note, and an
 amount from a wording that was since replaced must not come back. (The
@@ -243,11 +251,12 @@ What follows from it:
 ## Calls made (Claude's, for the owner to check)
 
 - Approach B, and nothing stored.
-- Fee and co-pay are both shown, side by side; whether a row stands out
-  goes by the note's co-pay when there is one, otherwise by the fee. It
-  is not yet known what Practice Better's fee holds for an insurance
-  patient (nothing, $0, or the full price) — the first step counts it.
-- The co-pay is read from the newest internal note only.
+- One Fee column: the fee, or the note's co-pay marked "(from note)" when
+  the fee is $0 or missing (the owner's order, 2026-12-07). The first
+  step still counts how often the fee is filled in for insurance
+  patients, so a surprise shows before the page is relied on.
+- Within one appointment, the co-pay is read from its newest internal
+  note only.
 - The insurance policy's own co-payment is shown but decides nothing.
 - Migration 0023 goes in its own change, merged and applied first.
 - Insurance shows payer, co-payment and deductible; member and group ids
