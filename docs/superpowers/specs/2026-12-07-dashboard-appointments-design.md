@@ -158,8 +158,10 @@ TIME     PATIENT      SERVICE                      FEE              PAID      IN
   notes, marked "(from note)"; otherwise the fee as sent ("$0"), or "—"
   when none was sent.
 - **Paid** is a pill, like every status on the dashboard: Paid / Partly
-  paid / Unpaid, each with its own shape as well as colour; "—" when
-  Practice Better recorded none.
+  paid / Unpaid, each with its own shape as well as colour. Practice
+  Better turned out to send "paid" or nothing at all (checked
+  2026-12-07), and the owner asked for a yes-or-no: an appointment with
+  no payment status reads **Not paid**.
 - **Insurance** — see "Missing insurance" below. Empty for a service
   that is not an insurance service.
 - **Internal notes** is its own column: every internal note of THIS
