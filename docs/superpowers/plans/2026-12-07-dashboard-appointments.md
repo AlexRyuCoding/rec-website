@@ -114,8 +114,17 @@ const isInsuranceServiceName = (name) =>
 1. The owner merges PR A (after hours), executes the job `rac-migrate`, and runs the RUNBOOK command on a day with insurance appointments; the output is pasted into the session.
 2. Record the output's answers at the top of the Part 2 branch's first commit message and in the PR B description:
 
-| | Question the output answers | If yes | If no |
+| | Question, and the output line that answers it | If yes | If no |
 | --- | --- | --- | --- |
+| G1 | The LIST carries internal notes as the single reply does: `single session internalNotesHistory: in the list array (…) | by itself array (…)` say the same thing, and `internal note entries with a string "notes"` is n/n. (If that day's notes are all `none`, run a day that has one.) | continue | **STOP — back to the owner** (spec: changes the design) |
+| G2 | `fee` and `paymentStatus` are present in the LIST (the field table), `fee` is an `object`, and `paymentStatus kinds` shows no `other word` | continue | **STOP — back to the owner** |
+| G3 | fetched records: `profile.healthInsuranceProfile` `present` ≥ 1 and `policies` `one`/`several` ≥ 1 (a `null` or an absent key is not "present"; if only the top-level probe is ever present, STOP — the app reads `profile.…`) | Task 4 as written | **STOP — back to the owner** (the flag has no source) |
+| G4 | `insurance patients, the record inside the session and the record fetched by itself agree on having a policy` is m/m with m ≥ 1, AND at least one of them has a policy | Task 4 variant "embedded" | Task 4 variant "look-up" |
+| G5 | `fee kinds, insurance services`: mostly above zero | nothing changes | tell the owner in the PR: the note fallback will be the usual case |
+| G6 | `fee amounts above zero that are multiples of 100` is n/n or nearly (the fee is in cents, as Practice Better's spec says) | continue | **STOP — back to the owner** (the unit of the fee is not what the spec says) |
+| G7 | `internal notes containing "<"` | `noteText` (Task 3) is exercised by real data — say so in the PR | nothing changes (`noteText` is built either way) |
+
+--- | --- | --- | --- |
 | G1 | `internalNotesHistory` present in the LIST | continue | **STOP — back to the owner** (spec: changes the design) |
 | G2 | `fee` and `paymentStatus` present in the LIST | continue | **STOP — back to the owner** |
 | G3 | fetched records: `profile.healthInsuranceProfile` `present` ≥ 1 (a `null` or an absent key is not "present"; if only the top-level probe is ever present, STOP — the app reads `profile.…`) | Task 4 as written | **STOP — back to the owner** (the flag has no source) |
