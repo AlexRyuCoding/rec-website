@@ -1214,17 +1214,27 @@ from inside Google Cloud (counts and latest times only, nothing from a
 patient row): patients 5,601, PIN holders 300, fingerprints 300,
 check-ins 1,695, audit rows 130, rooms 5, migrations 22 — identical, with
 the same latest check-in and audit times. The job and the clone were then
-deleted. The commands, to repeat it:
+deleted. The commands, to repeat it.
+
+Clone `rac-db` as it stood at the moment you put in. It prints an
+operation id:
 
 ```sh
 gcloud sql instances clone rac-db rac-db-restore-test \
   --point-in-time 'YYYY-MM-DDTHH:MM:00.000Z' --async
-# wait: gcloud sql operations wait <operation id> --timeout=1800
+```
 
-# a job that prints row counts (psql in the ops image), pointed at the
-# clone; execute it again with
-#   --update-env-vars PGHOST=/cloudsql/${PROJECT_ID}:${REGION}:rac-db
-# to compare with the live database
+Wait for the clone to be ready — with that operation id in place of
+`OPERATION_ID`:
+
+```sh
+gcloud sql operations wait OPERATION_ID --timeout=1800
+```
+
+Make a job that prints row counts (psql in the ops image), pointed at
+the clone, and run it:
+
+```sh
 gcloud run jobs deploy rac-restore-check --region "${REGION}" \
   --image "${REGION}-docker.pkg.dev/${PROJECT_ID}/rac/ops:latest" \
   --service-account "rac-ops@${PROJECT_ID}.iam.gserviceaccount.com" \
@@ -1234,8 +1244,20 @@ gcloud run jobs deploy rac-restore-check --region "${REGION}" \
   --command psql --args "^@^-X@-At@-F@ = @-v@ON_ERROR_STOP=1@-c@<the counting query>" \
   --max-retries 0 --task-timeout 5m
 gcloud run jobs execute rac-restore-check --region "${REGION}" --wait
+```
 
-# clean up — the clone inherits deletion protection from rac-db
+Run it once more, this time pointed at the live database, to compare
+the two sets of counts:
+
+```sh
+gcloud run jobs execute rac-restore-check --region "${REGION}" --wait \
+  --update-env-vars "PGHOST=/cloudsql/${PROJECT_ID}:${REGION}:rac-db"
+```
+
+Clean up. The clone inherits deletion protection from `rac-db`, so that
+is taken off first:
+
+```sh
 gcloud run jobs delete rac-restore-check --region "${REGION}" --quiet
 gcloud sql instances patch rac-db-restore-test --no-deletion-protection
 gcloud sql instances delete rac-db-restore-test
