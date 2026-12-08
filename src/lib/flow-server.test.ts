@@ -440,19 +440,37 @@ describe("an action is written whole or not at all", () => {
     expect(db.queries).toHaveLength(0);
   });
 
-  it("until migration 0021 is applied the rows are written one by one, as before", async () => {
-    const db = fakeSupabase(board(), {
-      onQuery: (query) => (query.kind === "rpc" ? "PGRST202" : undefined),
-    });
-    const result = await commitRoomFlow(db.client, {
-      room: { id: "r1", fields: { turnover_started_at: null } },
-      updates: roomReady,
-      visitsBefore: snapshot(db),
-      nowMs: NOW,
-    });
-    expect(result?.room.turnover_started_at).toBeNull();
-    expect(stored(db, "a").done_at).toBe(iso(NOW));
-    expect(stored(db, "c").called_at).toBe(iso(NOW));
-    expect(db.queries.filter((q) => q.kind === "update")).toHaveLength(4);
-  });
+  // There was a fallback here for the minutes between a deploy and
+  // migration 0021: without the function, the rows were written one by
+  // one. 0021 is applied; a database that does not know the function is
+  // now a database error like any other — the board that asked says so,
+  // and nothing is half-written.
+  it.each(["PGRST202", "42883"])(
+    "a missing apply_flow_change (%s) is a failure — the rows are not written one by one",
+    async (code) => {
+      const db = fakeSupabase(board(), {
+        onQuery: (query) => (query.kind === "rpc" ? code : undefined),
+      });
+      // null = "not written": the timer route answers an error.
+      expect(
+        await commitRoomFlow(db.client, {
+          room: { id: "r1", fields: { turnover_started_at: null } },
+          updates: roomReady,
+          visitsBefore: snapshot(db),
+          nowMs: NOW,
+        })
+      ).toBeNull();
+      // A visit-only change throws, as for any refused write.
+      await expect(
+        commitFlow(db.client, {
+          updates: roomReady,
+          visitsBefore: snapshot(db),
+          nowMs: NOW,
+        })
+      ).rejects.toThrow("visit write failed");
+      expect(stored(db, "a").done_at).toBeNull();
+      expect(stored(db, "c").called_at).toBeNull();
+      expect(db.queries.filter((q) => q.kind === "update")).toHaveLength(0);
+    }
+  );
 });

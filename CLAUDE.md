@@ -334,10 +334,9 @@ merge on a day the clinic is closed, or after hours.
   migration not yet recorded, in order, and its log on 2026-12-07 showed
   only `applied 0023_audit_appointments_view.sql` (0001–0020 were applied
   on 2026-11-22). The code carries no "this migration may not be applied
-  yet" fallbacks but one, the 0021 fallback under "Patient room flow",
-  which is therefore no longer needed and is to be removed in a change of
-  its own. A missing column or function is a database error, shown as
-  one. Do not add such
+  yet" fallbacks: the last one, for 0021 (see "Patient room flow"), was
+  removed in December 2026. A missing column or function is a database
+  error, shown as one. Do not add such
   fallbacks back for a new migration unless a deploy genuinely has to
   run before it — they hid real errors (a check-in silently saved
   without its practitioner; a board that showed no patients instead of
@@ -1184,7 +1183,7 @@ row, staff_email holds the address that TRIED — not a staff member's.
 - RLS on, no policies; patient_ids is deliberately not a foreign key
   (the record outlives the patient — the page then shows "1 patient").
 
-## Patient room flow (migrations 0011 and 0021 — must be applied)
+## Patient room flow (migrations 0011 and 0021 — applied)
 
 Spec: docs/superpowers/specs/2026-11-19-patient-room-flow-design.md.
 Rules live in src/lib/patient-flow.ts (pure, tested); routes apply them
@@ -1245,12 +1244,15 @@ through src/lib/flow-server.ts.
   typing a time and ✓ touch only the timer and read nothing about
   patients — ✓ is what silences the alarm and must not depend on
   anything else (timer-route.test.ts holds both halves).
-- The one sanctioned migration fallback: if apply_flow_change does not
-  exist (the minutes between a deploy and running 0021), the rows are
-  written one by one as before, with a warning in the server log. Any
-  other failure is a failure. 0021 is applied (see "Auth"), so this
-  fallback is no longer needed; it is to be removed in a change of its
-  own.
+- There is no other way to write a board action. Until December 2026 a
+  database without apply_flow_change was written row by row instead (a
+  fallback for the minutes between a deploy and running 0021, with a
+  warning in the server log). It is gone: 0021 is applied, and the live
+  site's log held no such warning in the two weeks before (looked for on
+  2026-12-07). A database
+  that does not know the function is now a failure like any other
+  (flow-server.test.ts) — do not add the row-by-row writes back; they
+  are exactly the half-written board this function exists to prevent.
 - A flow write the database refuses is an error on the board that asked
   (commitFlow throws), never a silent "nothing happened"; the other
   boards are told to refetch first.

@@ -377,7 +377,7 @@ describe("the two database functions", () => {
     );
   });
 
-  it("a function that does not exist is PGRST202 — what the app checks for", async () => {
+  it("a function that does not exist is PGRST202 — a database error to the app", async () => {
     const res = await db().rpc("no_such_function_anywhere", { a: 1 });
     expect(res.error?.code).toBe("PGRST202");
   });
