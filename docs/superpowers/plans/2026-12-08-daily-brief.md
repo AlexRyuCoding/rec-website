@@ -28,7 +28,7 @@
 ## Review Focus
 
 1. **A goal box is open when a refresh lands** (the 15-minute refresh, another tab's Save): the text being typed is never replaced or lost. → Task 9.
-2. **A short date after "visit"** ("Next visit 12/12", "Last visit 11/30"): not a count, not flagged. → Task 3 (`visitCountFromNote`).
+2. **A day with nothing on it** (a Sunday: no sessions, no open tasks): every section says so in words, the tiles show a grey 0, and no look-up or second sign-in to Practice Better is made. → Task 5, Task 8, Task 9.
 3. **The server runs in UTC at 6 pm clinic time**: an order due today is "Due today", not "Overdue"; a goal changed this morning is not "not changed today". → Task 3 (`herbalOrders`, `goalIsStale`).
 4. **A long or odd task note** (HTML, 2,000 characters, one unbroken 300-character string, no note at all): shown as plain text that wraps inside its box; "No note on this task." when empty; the page never scrolls sideways. → Task 3 (`parsePbTasks`), Task 9.
 5. **One patient in two places** (two Initial Visit appointments; a new patient who also has a herbal order; two open orders): one New-patients row, one form-request look-up per patient per load, and no "Receipt signed" on either of two orders. → Task 5.
@@ -87,7 +87,7 @@
 HERBAL_TITLE_PATTERN  = /^[^\p{L}]*herbal\s+med/iu
 INITIAL_VISIT_PATTERN = /\binitial\s+visit\b/i
 RECEIPT_FORM_PATTERN  = /^\s*herbal\s+medicine\s+receipt\b/i
-VISIT_COUNT_PATTERN   = /^visits?\s*[#:]?\s*(\d{1,3})\s*(?:\/|of)\s*(\d{1,3})(?!\d|\s*\/\s*\d)/i   // applied to one trimmed part of a note
+VISIT_COUNT_PATTERN   = /\bvisits?\s*[#:]?\s*(\d{1,3})\s*(?:\/|of)\s*(\d{1,3})(?!\d|\s*\/\s*\d)/i   // the first match in a note
 DUE_LINE_PATTERN      = /^\s*due(?:\s+date)?\s*[:\-]?\s*(?:[a-z]{3,9}\.?,?\s+)?(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})\s*$/i
 ORDERED_LINE_PATTERN  = /^\s*date\s+ordered\s*[:\-]?\s*(?:[a-z]{3,9}\.?,?\s+)?(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})\b/i
 BALANCE_LINE_PATTERN  = /^\s*balance(?:\s+due)?\s*[:\-]?\s*\$?\s*(\d{1,5}(?:\.\d{1,2})?)\s*$/i
@@ -105,7 +105,7 @@ summarizeBriefShape({ taskLists, sessions, formChecks, receiptChecks }) -> strin
   - **G4** of today's sessions: number with internal notes, number whose notes contain the word "visit", number where the rule reads a count, and of those how many are last / one left / over.
 - Never printed: a title, a note, a name, a form's name, an id, a token, an amount, a date from the data.
 
-- [ ] **Step 1: Write the failing tests** (`pb-brief-shape-lib.test.ts`, like `pb-shape-lib.test.ts`): given fixtures whose every text value contains `SENTINEL`, no output line matches `/SENTINEL/`; the G1–G4 counts are right for a fixture with 3 tasks (2 herbal, 1 without notes), 4 sessions (notes `"COPAY $10, Visit 4/5"`, `"Next visit 12/12"`, `"Visit 12/12"`, none) and 2 form-request lists; a task list that failed prints its failure and the others still print.
+- [ ] **Step 1: Write the failing tests** (`pb-brief-shape-lib.test.ts`, like `pb-shape-lib.test.ts`): given fixtures whose every text value contains `SENTINEL`, no output line matches `/SENTINEL/`; the G1–G4 counts are right for a fixture with 3 tasks (2 herbal, 1 without notes), 4 sessions (notes `"COPAY $10, Visit 4/5"`, `"Visit 12/10/2026"`, `"Visit 12/12"`, none) and 2 form-request lists; a task list that failed prints its failure and the others still print.
 - [ ] **Step 2: Run it.** Expected: FAIL.
 - [ ] **Step 3: Implement the lib, then the script.**
 - [ ] **Step 4: Run `npx vitest run scripts/pb-brief-shape-lib.test.ts` and `npm run lint`.** Expected: PASS. The script itself is not run here: it needs the owner's credentials.
@@ -142,7 +142,7 @@ Record the answers (with the date) in PR B's description and in CLAUDE.md (Task 
 export function isInitialVisit(service: string | null): boolean;
 
 export interface VisitCount { used: number; approved: number }
-// One note: the first part (split on | , ; and line breaks, trimmed) that VISIT_COUNT_PATTERN reads; either number 0 → null.
+// One note: the first match of VISIT_COUNT_PATTERN anywhere in it; either number 0 → null.
 export function visitCountFromNote(note: string): VisitCount | null;
 export type VisitsKind = "last" | "one_left" | "over";
 // Newest note first; the first note that holds a count decides. used === approved → last; used === approved - 1 → one_left; used > approved → over; else null.
@@ -189,7 +189,7 @@ export function goalIsStale(period: GoalPeriod, updatedAt: string | null, nowMs:
 
 - [ ] **Step 1: Write the failing tests** (`brief.test.ts`). Cases that pin the rules:
   - `isInitialVisit`: `"Insurance 🟢🏥 Initial Visit"`, `"initial  visit"`, `"Worker's Compensation 👷⚠️ Initial Visit"` → true; `"Insurance 🏥 Follow Up Visit"`, `"Initial Consult"`, `null` → false.
-  - `visitCountFromNote`: `"COPAY $10, Visit 4/5"` → 4/5; `"Dr. X | WC One Call $0 | Visit 6/12"` → 6/12; `"visit 12 / 12"`, `"Visit #3 of 6"`, `"Visits: 2/8"` read; **(Review Focus 2)** `"Next visit 12/12"`, `"Last visit 11/30"`, `"Visit 12/10/2026"`, `"Visit 4/5/26"`, `"Visit 0/5"`, `"Visit 3/0"`, `"Visit 1234/5"`, `"revisit 4/5"` → null; `"Dr. Bob | COPAY $10 | Visit 4/5 | Expires 12/10/2026"` → 4/5.
+  - `visitCountFromNote`: `"COPAY $10, Visit 4/5"` → 4/5; `"Dr. X | WC One Call $0 | Visit 6/12"` → 6/12; `"visit 12 / 12"`, `"Visit #3 of 6"`, `"Visits: 2/8"`, `"Follow up visit 3/6 today"` read (anywhere in the note — the owner: a note only carries its own appointment's count); `"Visit 12/10/2026"`, `"Visit 4/5/26"`, `"Visit 0/5"`, `"Visit 3/0"`, `"Visit 1234/5"`, `"revisit 4/5"`, `"Visit soon"` → null; `"Dr. Bob | COPAY $10 | Visit 4/5 | Expires 12/10/2026"` → 4/5.
   - `visitsRunningOut`: `["Visit 5/5"]` → last; `["Visit 4/5"]` → one_left; `["Visit 6/5"]` → over; `["Visit 3/5"]`, `[]`, `["no count"]` → null; `["call patient", "Visit 5/5"]` → last (first note WITH a count); `["Visit 2/5", "Visit 5/5"]` → null (the newer count decides); `["Visit 1/1"]` → last.
   - `parsePbTasks`: copies only the named fields — an item carrying `clientNotes: "SENTINEL"`, `attachments: ["SENTINEL"]` and an unknown field yields nothing matching `/SENTINEL/` in `JSON.stringify(result)`; `notes` as HTML becomes plain lines **(Review Focus 4)**; `notes: null` → `note: null`; not an array → `[]`; `completed: true` dropped.
   - `isHerbalTitle`: `"🌿🍵Herbal Med Ann Lee"`, `"herbal  med - Ann"`, `"  Herbal Medicine Ann"` → true; `"Sign Intake Note"`, `"Order herbal med"` → false. `nameFromHerbalTitle("🌿🍵Herbal Med Ann Lee")` → `"Ann Lee"`; `"Herbal Med"` → null.
@@ -293,6 +293,7 @@ export async function loadBrief(supabase: SupabaseClient, nowMs: number, deps?: 
   - **(Review Focus 5)** `"two Initial Visits for one patient are one row"`; `"a new patient who also has a herbal order is asked about once"` — `fetchForms` called once for that id; `"two open orders for one patient: neither is signed and no receipt is asked for"`.
   - `"forms that could not be fetched are unknown, never none_sent"`; `"more than 100 requests → unknown"`.
   - `"the budget: a look-up that never answers leaves its patient unknown and the reply arrives"` (fake timers, 8 s).
+  - **(Review Focus 2)** `"a day with nothing"` — no sessions, no tasks: `today` has `glance.count: 0` and empty lists, `herbal.orders` is `[]`, and `fetchForms` / `fetchRecord` are never called.
   - `"settled answers are remembered for the day"` — a second load asks `fetchForms` only for the patient whose forms were missing; a load on the next clinic day asks again.
   - `"nothing but named fields leaves"` — sessions carry `sessionNotes: "SENTINEL"`, tasks `clientNotes: "SENTINEL"`, forms `completedForm: "SENTINEL"`; `JSON.stringify(reply)` and every `console.*` argument do not match `/SENTINEL/`.
 - [ ] **Step 2: Run both files.** Expected: FAIL.
@@ -402,7 +403,7 @@ CSS, added to `staff-theme.css` with a comment that the colour is identity, not 
    260ms cubic-bezier(0.22, 1, 0.36, 1); under prefers-reduced-motion only the opacity changes. */
 ```
 
-- [ ] **Step 1: Write the failing tests** (`brief-look.test.ts`): every row of both tables; the three warning looks share `open` + `alert` and no other answer does; `dueLook` for −3, 0, 1, 2, null; `goalChangedLine` for the four cases; each summary with zero, one and several; `glanceTiles` for a full reply, for `today: null` (three tiles `"—"` / "Could not be loaded", herbal tile still a number), and for `herbal: null`; `SECTION_LOOK` has six different tints and six different emoji.
+- [ ] **Step 1: Write the failing tests** (`brief-look.test.ts`): every row of both tables; the three warning looks share `open` + `alert` and no other answer does; `dueLook` for −3, 0, 1, 2, null; `goalChangedLine` for the four cases; each summary with zero, one and several; `glanceTiles` for a full reply, for `today: null` (three tiles `"—"` / "Could not be loaded", herbal tile still a number), and for `herbal: null`; **(Review Focus 2)** for an empty day every tile is `zero: true` with `"0"` and the lines `["No appointments today"]`, `["None today"]`, `["None today"]`, `["None open"]`, `["All on file"]`; `SECTION_LOOK` has six different tints and six different emoji.
 - [ ] **Step 2: Run it.** Expected: FAIL.
 - [ ] **Step 3: Implement the file and the CSS.**
 - [ ] **Step 4: Run `npx vitest run src/app/admin/dashboard/brief-look.test.ts src/lib/staff-theme.test.ts`.** Expected: PASS (the theme test reads the CSS: no blur, names in both themes).

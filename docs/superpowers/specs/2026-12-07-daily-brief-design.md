@@ -253,13 +253,12 @@ today is an Initial Visit."
 Read from the internal notes of today's appointments (each
 appointment's own notes, as on the Appointments tab). A count is the
 word "visit", then a number, "/" or "of", and a number: `Visit 4/5`,
-`visit 12 / 12`, `Visit #3 of 6`. "Visit" must be the first word of its
-part of the note — the note's parts being what `|`, `,`, `;` and line
-breaks separate, which is how the clinic writes them (`COPAY $10, Visit
-4/5`) — so "Next visit 12/12", a date, is not a count. It is also
-refused when a slash and more digits follow (`Visit 12/10/2026`), or
-when either number is 0. The newest note that holds a count is the one
-used.
+`visit 12 / 12`, `Visit #3 of 6`, anywhere in the note. An appointment's
+note only ever carries that appointment's own count, never a future
+visit's (the owner, 2026-12-08), so the rule does not need to be
+stricter than that. It is refused — no count found — when a slash and
+more digits follow (`Visit 12/10/2026` is a date), or when either number
+is 0. The newest note that holds a count is the one used.
 
 | Shown                                                       | When                                                                    |
 | ----------------------------------------------------------- | ----------------------------------------------------------------------- |
