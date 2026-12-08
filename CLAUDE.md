@@ -1247,7 +1247,9 @@ through src/lib/flow-server.ts.
 - There is no other way to write a board action. Until December 2026 a
   database without apply_flow_change was written row by row instead (a
   fallback for the minutes between a deploy and running 0021, with a
-  warning in the server log). It is gone: 0021 is applied. A database
+  warning in the server log). It is gone: 0021 is applied, and the live
+  site's log held no such warning in the two weeks before (looked for on
+  2026-12-07). A database
   that does not know the function is now a failure like any other
   (flow-server.test.ts) — do not add the row-by-row writes back; they
   are exactly the half-written board this function exists to prevent.
