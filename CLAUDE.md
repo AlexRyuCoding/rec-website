@@ -330,10 +330,14 @@ merge on a day the clinic is closed, or after hours.
   the login page instead (`whenNotStaff`); one handler is open on
   purpose and listed in that test (the stale-tab notice, GET
   /api/admin/patients).
-- Migrations 0001–0023 are all applied (0001–0020 on 2026-11-22; 0023 on
-  2026-12-07, which it could only be after 0021 and 0022). The code no longer
-  carries "this migration may not be applied yet" fallbacks: a missing
-  column or function is a database error, shown as one. Do not add such
+- Migrations 0001–0023 are all applied: the migration job applies every
+  migration not yet recorded, in order, and its log on 2026-12-07 showed
+  only `applied 0023_audit_appointments_view.sql` (0001–0020 were applied
+  on 2026-11-22). The code carries no "this migration may not be applied
+  yet" fallbacks but one, the 0021 fallback under "Patient room flow",
+  which is therefore no longer needed and is to be removed in a change of
+  its own. A missing column or function is a database error, shown as
+  one. Do not add such
   fallbacks back for a new migration unless a deploy genuinely has to
   run before it — they hid real errors (a check-in silently saved
   without its practitioner; a board that showed no patients instead of
@@ -729,7 +733,7 @@ off the timestamps a visit collects on the rooms board.
   search box and its results.
 - Errors on the dashboard use one red (text-ui-error / bg-ui-error-fill).
 
-## Dashboard appointments (migration 0023 — should be applied)
+## Dashboard appointments (migration 0023 — applied 2026-12-07)
 
 Dashboard → Appointments (src/app/admin/dashboard/AppointmentsPanel.tsx).
 Design: docs/superpowers/specs/2026-12-07-dashboard-appointments-design.md.
@@ -751,13 +755,17 @@ src/app/admin/dashboard/appointment-look.ts.
   is $0 or was not sent, the co-pay written in THAT appointment's
   internal notes, newest note first, shown with "(from note)". Otherwise
   the fee as sent. A fee Practice Better did not send is "—", never
-  "$0": a visit we know nothing about is not a free one. About half of
-  the insurance appointments are $0 with the co-pay in the note, so
-  "(from note)" is an everyday case. The pattern is COPAY_PATTERN: the
-  first amount after "copay" / "co-pay" / "co pay", any capitals, with
-  or without "$" or ":"; "COPAY $0" is a co-pay of $0, "copay waived" is
-  none. Nothing else in a note is interpreted ("Visit 4/5" and "Expires
-  …" are shown, never read). Money arrives in cents (formatMoney).
+  "$0": a visit we know nothing about is not a free one. Many insurance
+  appointments are booked at $0 with the co-pay written in the internal
+  note, so "(from note)" is an everyday sight. The pattern is
+  COPAY_PATTERN: the first amount after "copay" / "co-pay" / "co pay",
+  any capitals, with or without "$", ":" or a space; a comma or a period
+  may follow it ("COPAY $10, Visit 4/5"), but a percentage, a date, a
+  fraction or a thousands separator ("copay 20%", "COPAY 12/10/2026",
+  "copay 4/5", "$1,000") is refused and no co-pay is found. "COPAY $0"
+  is a co-pay of $0, "copay waived" is none. Nothing else in a note is
+  interpreted ("Visit 4/5" and "Expires …" are shown, never read). Money
+  arrives in cents (formatMoney).
 - Notes: every internal note of this appointment, newest first, each in
   full as plain text (noteText: Practice Better sends small pieces of
   HTML; tags go, entities are decoded after). Never a note from another
@@ -767,9 +775,11 @@ src/app/admin/dashboard/appointment-look.ts.
   the fields it names, so a field added tomorrow cannot reach a page. Do
   not regress.
 - Paid: Practice Better sends "paid" or nothing at all (`unpaid` and
-  `partial` have not been seen). The owner asked for a yes or no, so no
-  status reads "Not paid" (paymentLook); the data keeps `null`, only the
-  page words it. A group session shows "—".
+  `partial` have not been seen); the word is read trimmed and in any
+  capitals, and any other word is no status. The owner asked for a yes or
+  no, so no status reads "Not paid" (paymentLook); the data keeps `null`,
+  only the page words it. A group session shows "—" for fee and paid,
+  whatever Practice Better sent.
 - Insurance — only for an insurance service. isInsuranceService: the name
   begins with the word "Insurance" (the clinic's two: "Insurance 🏥
   Follow Up Visit" and "Insurance 🟢🏥 Initial Visit"). Worker's
@@ -779,8 +789,12 @@ src/app/admin/dashboard/appointment-look.ts.
   warning pill; the summary line counts these), "Could not check". "On
   file" is read from the patient's OWN Practice Better record
   (`profile.healthInsuranceProfile.policies`; insuranceFromRecord): the
-  record inside a session never carries it, and a record with no such
-  key means none. "No insurance on file" is shown ONLY when Practice
+  record inside a session never carries it. "None" only when the record
+  has a profile whose healthInsuranceProfile is absent or null, or holds
+  no policies (absent, null or []); "on file" only when the policies are
+  a list with at least one object in it (each payer named once); any
+  other shape — a word where a list belongs, a list of no objects — is
+  "Could not check". "No insurance on file" is shown ONLY when Practice
   Better was asked and answered that there is none; a look-up that
   failed, found no record, got a record that says nothing, or did not
   finish in time is "Could not check" — never the flag, never silence.
@@ -788,10 +802,14 @@ src/app/admin/dashboard/appointment-look.ts.
   has insurance. Nothing more of the policy is shown. The answer is
   about the record as it is now, also when a past day is open.
 - What it costs Practice Better (10,000 a day, 5 a second for
-  everything the clinic does): one sign-in per load, shared by all of
-  the load's look-ups (and none at all on a day with no insurance
-  appointment); one look-up per patient with an insurance appointment,
-  at most four at once (INSURANCE_LOOKUPS_AT_ONCE), and after 8 s
+  everything the clinic does): the day's list signs in once, and the
+  load's look-ups share one more sign-in (none at all on a day with no
+  insurance appointment); one look-up per patient with an insurance
+  appointment, at most four at once (INSURANCE_LOOKUPS_AT_ONCE), each
+  started at least 150 ms after the one before
+  (INSURANCE_LOOKUP_SPACING_MS) — quick answers must not turn into a
+  burst, since the 5 a second is shared with the kiosk and the rooms
+  board — and after 8 s
   (INSURANCE_LOOKUP_BUDGET_MS) no more start and the rest are "Could not
   check". A "yes" is remembered in the server's memory for the clinic
   day (the patient's Practice Better id and the insurer's name, at most
@@ -819,9 +837,8 @@ src/app/admin/dashboard/appointment-look.ts.
   day; patients = those matched in our table), written at most once per
   15 minutes for the same person and day (recordStaffActionOnce), so the
   five-minute refresh does not bury the log. Migration 0023 adds the
-  action to the table's check; it was applied on 2026-12-07, and until
-  it is, the list still shows and only the row is refused (the log
-  fails open).
+  action to the table's check; it was applied on 2026-12-07. (Were the
+  row refused, the list would still show: the log fails open.)
 - The page: loads when the tab is first opened (it then stays mounted),
   refreshes by itself once the list is 5 minutes old while this tab is
   showing and the browser tab is visible (at once on coming back to a
@@ -833,10 +850,16 @@ src/app/admin/dashboard/appointment-look.ts.
   from; with no list, the error and "Try again". A day with more
   sessions than were read says so. ‹ › step calendar days; "Today"
   follows the server's today (the clinic's), not the computer's clock.
-  Cancelled sessions are counted in the summary line, not listed. A
-  group session is one row ("Group session"; no insurance look-up). A
-  no-show carries a "No-show" tag. No dollar total, no export: part of
-  any total would come from free text and look more certain than it is.
+  ‹ › change the day shown at once but ask for it only 400 ms after the
+  LAST press (DAY_STEP_WAIT_MS), so stepping five days back is one load,
+  not five (each about twenty Practice Better requests and an audit row);
+  "Today", Refresh, "Try again" and the automatic refresh ask at once.
+  Cancelled sessions (`cancelled`, or a confirmation status "cancelled" /
+  "canceled") are counted in the summary line, not listed. A group
+  session is one row ("Group session"; no insurance look-up). A no-show
+  ("noshow", "no-show", "No Show", "no_show") carries a "No-show" tag.
+  No dollar total, no export: part of any total would come from free
+  text and look more certain than it is.
 - Shape check: scripts/pb-appointments-shape.js (lines built in
   scripts/pb-shape-lib.js, tested) asks Practice Better for one day and
   prints counts and type names only — never a value, a field name found
@@ -1057,7 +1080,7 @@ patient lands in the board's waiting list like any check-in.
 - The search stays on the dashboard, not on the rooms board: it shows
   full names and contact details, and the board is "First L." only.
 
-## Staff audit log (migrations 0015, 0016, 0019, 0022, 0023 — should be applied)
+## Staff audit log (migrations 0015, 0016, 0019, 0022 — should be applied; 0023 applied 2026-12-07)
 
 staff_audit_log: who signed in, and who did what with patient
 information, when, and to which patients — id, at, staff_email, action,
@@ -1222,8 +1245,9 @@ through src/lib/flow-server.ts.
 - The one sanctioned migration fallback: if apply_flow_change does not
   exist (the minutes between a deploy and running 0021), the rows are
   written one by one as before, with a warning in the server log. Any
-  other failure is a failure. Remove this fallback once 0021 is applied
-  everywhere.
+  other failure is a failure. 0021 is applied (see "Auth"), so this
+  fallback is no longer needed; it is to be removed in a change of its
+  own.
 - A flow write the database refuses is an error on the board that asked
   (commitFlow throws), never a silent "nothing happened"; the other
   boards are told to refetch first.
