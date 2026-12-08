@@ -9,13 +9,15 @@
 // into a chat. Every line comes from scripts/pb-shape-lib.js. When a
 // request fails it prints the step and the HTTP status, never the reply,
 // an address with an id in it, a token or an error message.
-require("dotenv").config({ path: ".env.local" });
+// quiet: dotenv would print a tip line, and this output gets pasted.
+require("dotenv").config({ path: ".env.local", quiet: true });
 const { summarizeShape, isInsuranceServiceName } = require("./pb-shape-lib.js");
 
 const PB_BASE = "https://api.practicebetter.io";
 const CLINIC_TZ = "America/Los_Angeles";
 const MAX_RECORDS = 10;
 const PAUSE_MS = 300;
+const TIMEOUT_MS = 20000;
 
 // The same bounds clinicDayBounds (src/lib/practice-better.ts) builds, for
 // any day. The offset is read at midday, away from the 2 am clock change.
@@ -38,27 +40,28 @@ function failStep(step, status) {
   process.exit(1);
 }
 
+// `failure` is only ever "HTTP <status>" or "no response" — never reply text.
 async function request(step, url, init, { fatal = true } = {}) {
+  const fail = (failure) => {
+    if (fatal) failStep(step, failure);
+    console.error(`Step "${step}" failed: ${failure} (counted, continuing)`);
+    return { ok: false, body: null, failure };
+  };
   let res;
   try {
-    res = await fetch(url, init);
+    res = await fetch(url, {
+      ...init,
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
   } catch {
     // The error object can carry the address; say only that nothing came back.
-    if (fatal) failStep(step, "no response");
-    return { ok: false, body: null };
+    return fail("no response");
   }
-  if (!res.ok) {
-    if (fatal) failStep(step, `HTTP ${res.status}`);
-    console.error(
-      `Step "${step}" failed: HTTP ${res.status} (counted, continuing)`
-    );
-    return { ok: false, body: null };
-  }
+  if (!res.ok) return fail(`HTTP ${res.status}`);
   try {
-    return { ok: true, body: await res.json() };
+    return { ok: true, body: await res.json(), failure: null };
   } catch {
-    if (fatal) failStep(step, "reply was not JSON");
-    return { ok: false, body: null };
+    return fail("no response");
   }
 }
 
@@ -105,30 +108,37 @@ async function main() {
   const sessions = Array.isArray(list.body?.items) ? list.body.items : [];
   const isObj = (v) => typeof v === "object" && v !== null;
 
-  let singleSession = null;
-  const first = sessions.find(
+  const live = sessions.filter(
     (s) => isObj(s) && s.cancelled !== true && typeof s.id === "string"
   );
+  const isInsurance = (s) =>
+    isInsuranceServiceName(isObj(s.service) ? s.service.name : undefined);
+
+  // Prefer an insurance session: that is the one the tab needs to understand.
+  const first = live.find(isInsurance) ?? live[0];
+  let singleSession = null;
+  let singleFailure = null;
   if (first) {
     const one = await request(
       "one session by itself",
       `${PB_BASE}/consultant/sessions/${encodeURIComponent(first.id)}`,
-      auth
+      auth,
+      { fatal: false }
     );
     singleSession = one.body;
+    singleFailure = one.failure;
   }
 
   // One record per patient who has an insurance service that day.
-  const ids = [];
-  for (const s of sessions) {
-    if (!isObj(s) || s.cancelled === true) continue;
-    if (!isInsuranceServiceName(isObj(s.service) ? s.service.name : undefined))
-      continue;
+  const patients = [];
+  for (const s of live.filter(isInsurance)) {
     const id = isObj(s.clientRecord) ? s.clientRecord.id : undefined;
-    if (typeof id === "string" && !ids.includes(id)) ids.push(id);
+    if (typeof id === "string" && !patients.some((p) => p.id === id)) {
+      patients.push({ id, embedded: s.clientRecord });
+    }
   }
   const records = [];
-  for (const id of ids.slice(0, MAX_RECORDS)) {
+  for (const { id, embedded } of patients.slice(0, MAX_RECORDS)) {
     if (records.length) await sleep(PAUSE_MS);
     // A record that cannot be fetched is counted in the summary, not fatal.
     const one = await request(
@@ -137,11 +147,19 @@ async function main() {
       auth,
       { fatal: false }
     );
-    records.push({ ok: one.ok, record: one.body });
+    records.push({ ok: one.ok, record: one.body, embedded });
   }
 
   console.log(`Day checked: ${day}`);
-  for (const line of summarizeShape({ sessions, singleSession, records })) {
+  for (const line of summarizeShape({
+    sessions,
+    singleSession,
+    singleFromList: first ?? null,
+    singleFailure,
+    records,
+    insurancePatients: patients.length,
+    hasMore: list.body?.hasMore,
+  })) {
     console.log(line);
   }
 }

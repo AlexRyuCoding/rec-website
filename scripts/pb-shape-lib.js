@@ -28,25 +28,18 @@ const SESSION_FIELDS = [
   "consultant",
   "sessionDate",
 ];
-// Asked of the one session fetched by itself: does it carry what the list does?
+// Asked of the one session fetched by itself: does it carry what the list
+// does, for the same session?
 const SINGLE_FIELDS = ["fee", "paymentStatus", "internalNotesHistory", "notes"];
 
 const isObject = (v) =>
   typeof v === "object" && v !== null && !Array.isArray(v);
-const has = (obj, key) => isObject(obj) && obj[key] !== undefined;
 
 function typeName(v) {
   if (v === null) return "null";
   if (Array.isArray(v)) return "array";
   const t = typeof v;
   return t === "string" || t === "number" || t === "boolean" ? t : "object";
-}
-
-// Every string inside a value, a few levels deep — where a co-pay might hide.
-function stringsIn(v, depth = 0) {
-  if (typeof v === "string") return [v];
-  if (depth >= 3 || v === null || typeof v !== "object") return [];
-  return Object.values(v).flatMap((x) => stringsIn(x, depth + 1));
 }
 
 // "absent" = no fee at all; "unreadable" = a fee whose amount is not a number.
@@ -71,12 +64,65 @@ function feeKindsLine(label, group) {
   return `fee kinds, ${label}: ${parts.join(" | ")}`;
 }
 
+// The history entries that are objects.
+const entriesOf = (s) =>
+  Array.isArray(s.internalNotesHistory)
+    ? s.internalNotesHistory.filter(isObject)
+    : [];
+
+// The app will read a co-pay from the booking note and from each history
+// entry's "notes" text, and nowhere else.
 function noteHasCopay(session) {
   return [
-    ...stringsIn(session.notes),
-    ...stringsIn(session.internalNotesHistory),
-  ].some((s) => COPAY_PATTERN.test(s));
+    ...(typeof session.notes === "string" ? [session.notes] : []),
+    ...entriesOf(session).flatMap((e) =>
+      typeof e.notes === "string" ? [e.notes] : []
+    ),
+  ].some((t) => COPAY_PATTERN.test(t));
 }
+
+function feeAmount(session) {
+  const fee = session.fee;
+  const raw = isObject(fee) ? fee.amount : fee;
+  const n = typeof raw === "string" && raw.trim() !== "" ? Number(raw) : raw;
+  return typeof n === "number" && Number.isFinite(n) ? n : null;
+}
+
+// "absent", or the type, with a size for an array.
+function describeField(obj, f) {
+  if (!isObject(obj) || obj[f] === undefined) return "absent";
+  const v = obj[f];
+  if (!Array.isArray(v)) return typeName(v);
+  return `array (${v.length === 0 ? "none" : v.length === 1 ? "one" : "several"})`;
+}
+
+// type names with how many of each, e.g. "null 1, string 2"
+function typeCounts(values) {
+  const c = {};
+  for (const v of values) c[typeName(v)] = (c[typeName(v)] || 0) + 1;
+  const names = Object.keys(c).sort();
+  return names.length ? names.map((n) => `${n} ${c[n]}`).join(", ") : "-";
+}
+
+const PAYMENT_WORDS = ["unpaid", "partial", "paid"];
+function paymentKindsLine(group) {
+  const c = { unpaid: 0, partial: 0, paid: 0, other: 0, null: 0, absent: 0 };
+  for (const s of group) {
+    const v = s.paymentStatus;
+    if (v === undefined) c.absent++;
+    else if (v === null) c.null++;
+    else if (PAYMENT_WORDS.includes(v)) c[v]++;
+    else c.other++;
+  }
+  return `paymentStatus kinds: unpaid ${c.unpaid} | partial ${c.partial} | paid ${c.paid} | other word ${c.other} | null ${c.null} | absent ${c.absent}`;
+}
+
+const hasPolicy = (rec) =>
+  isObject(rec) &&
+  isObject(rec.profile) &&
+  isObject(rec.profile.healthInsuranceProfile) &&
+  Array.isArray(rec.profile.healthInsuranceProfile.policies) &&
+  rec.profile.healthInsuranceProfile.policies.length > 0;
 
 function policiesOf(profile) {
   if (Array.isArray(profile)) return profile;
@@ -146,7 +192,7 @@ function insuranceLines(recs) {
   ];
 }
 
-function summarizeRecords(records) {
+function summarizeRecords(records, insurancePatients) {
   const lines = [];
   const list = Array.isArray(records) ? records : [];
   const fetched = list
@@ -154,12 +200,38 @@ function summarizeRecords(records) {
     .map((r) => r.record);
   const failed = list.length - fetched.length;
   lines.push("", `client records fetched on their own: ${list.length}`);
+  if (Number.isInteger(insurancePatients)) {
+    lines.push(
+      `client records fetched: ${list.length} of ${insurancePatients} patients with an insurance service (at most 10 are fetched)`
+    );
+  }
   lines.push(`  could not be fetched ${failed}`);
   if (fetched.length === 0) return lines;
-  return [...lines, ...insuranceLines(fetched)];
+  lines.push(...insuranceLines(fetched));
+
+  // The same patients, two ways: the record inside the session and the
+  // record fetched by itself.
+  const pairs = list.filter(
+    (r) => isObject(r) && r.ok === true && isObject(r.embedded)
+  );
+  const both = pairs.filter(
+    (r) => hasPolicy(r.embedded) && hasPolicy(r.record)
+  ).length;
+  lines.push(
+    `insurance patients, the record inside the session and the record fetched by itself agree on having a policy: ${both}/${pairs.length}`
+  );
+  return lines;
 }
 
-function summarizeShape({ sessions, singleSession, records }) {
+function summarizeShape({
+  sessions,
+  singleSession,
+  singleFromList,
+  singleFailure,
+  records,
+  insurancePatients,
+  hasMore,
+}) {
   const items = Array.isArray(sessions) ? sessions : [];
   const objects = items.filter(isObject);
   const cancelled = objects.filter((s) => s.cancelled === true);
@@ -180,9 +252,8 @@ function summarizeShape({ sessions, singleSession, records }) {
   lines.push("", "field  present/total  types (cancelled sessions left out)");
   for (const f of SESSION_FIELDS) {
     const present = live.filter((s) => s[f] !== undefined);
-    const types = [...new Set(present.map((s) => typeName(s[f])))].sort();
     lines.push(
-      `${f}  ${present.length}/${live.length}  ${types.length ? types.join(", ") : "-"}`
+      `${f}  ${present.length}/${live.length}  ${typeCounts(present.map((s) => s[f]))}`
     );
   }
 
@@ -196,6 +267,11 @@ function summarizeShape({ sessions, singleSession, records }) {
     feeKindsLine("sessions with a co-pay in a note", live.filter(noteHasCopay))
   );
   lines.push(`co-pay found in a note: ${live.filter(noteHasCopay).length}`);
+  const amounts = live.map(feeAmount).filter((n) => n !== null && n > 0);
+  lines.push(
+    `fee amounts above zero that are multiples of 100: ${amounts.filter((n) => Number.isInteger(n) && n % 100 === 0).length}/${amounts.length}`
+  );
+  lines.push(paymentKindsLine(live));
 
   const notesCount = { none: 0, one: 0, several: 0 };
   for (const s of live) {
@@ -212,6 +288,14 @@ function summarizeShape({ sessions, singleSession, records }) {
   lines.push(
     `notes containing "<": ${live.filter((s) => typeof s.notes === "string" && s.notes.includes("<")).length}`
   );
+  const entries = live.flatMap(entriesOf);
+  const withText = entries.filter((e) => typeof e.notes === "string");
+  lines.push(
+    `internal note entries with a string "notes": ${withText.length}/${entries.length}`
+  );
+  lines.push(
+    `internal notes containing "<": ${withText.filter((e) => e.notes.includes("<")).length}`
+  );
 
   const embedded = live.map((s) => s.clientRecord).filter((r) => isObject(r));
   lines.push(
@@ -220,20 +304,38 @@ function summarizeShape({ sessions, singleSession, records }) {
   );
   if (embedded.length > 0) lines.push(...insuranceLines(embedded));
 
+  lines.push(
+    "",
+    `more sessions than this page (100): ${hasMore === true ? "yes" : hasMore === false ? "no" : "not said"}`
+  );
+
   lines.push("");
   if (singleSession === null || singleSession === undefined) {
-    lines.push("single session: not fetched");
+    // Only a status or "no response" may be shown, never a reply's text.
+    const why = /^HTTP \d{3}$/.test(singleFailure)
+      ? singleFailure
+      : singleFailure
+        ? "no response"
+        : null;
+    lines.push(
+      why
+        ? `single session: could not be fetched (${why})`
+        : "single session: not fetched"
+    );
   } else if (!isObject(singleSession)) {
     lines.push("single session: fetched, but not an object");
   } else {
+    lines.push(
+      `single session reply: has an id ${typeof singleSession.id === "string" ? "yes" : "no"}`
+    );
     for (const f of SINGLE_FIELDS) {
       lines.push(
-        `single session has ${f}: ${has(singleSession, f) ? "yes" : "no"}`
+        `single session ${f}: in the list ${isObject(singleFromList) ? describeField(singleFromList, f) : "not found"} | by itself ${describeField(singleSession, f)}`
       );
     }
   }
 
-  return [...lines, ...summarizeRecords(records)];
+  return [...lines, ...summarizeRecords(records, insurancePatients)];
 }
 
 module.exports = { summarizeShape, COPAY_PATTERN, isInsuranceServiceName };

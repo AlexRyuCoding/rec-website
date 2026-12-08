@@ -903,8 +903,19 @@ PB_CLIENT_SECRET="$(gcloud secrets versions access latest --secret=pb-client-sec
   node scripts/pb-appointments-shape.js
 ```
 
-It prints counts and type names only, so its output may be copied to
-Claude. Run it on a clinic day with at least one insurance appointment.
+To look at a past day instead, add the day, written year-month-day. A
+past day works, so there is no need to wait for a clinic day with an
+insurance appointment:
+
+```sh
+PB_CLIENT_ID="$(gcloud secrets versions access latest --secret=pb-client-id)" \
+PB_CLIENT_SECRET="$(gcloud secrets versions access latest --secret=pb-client-secret)" \
+  node scripts/pb-appointments-shape.js 2026-12-04
+```
+
+Bring your copy of the repository up to date first (`git pull`), so the
+script is there. It prints counts and type names only, so its output may
+be copied to Claude. Pick a day with at least one insurance appointment.
 
 ## Part 5 — Clean up, after two normal clinic days
 

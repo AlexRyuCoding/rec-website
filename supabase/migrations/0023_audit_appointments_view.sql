@@ -1,7 +1,8 @@
 -- The staff audit log also records that the dashboard's Appointments list
 -- was shown.
 --
--- New action (it names no patient; patient_ids stays empty):
+-- New action (patient_ids holds the patients the list showed, those matched
+-- in our own table):
 --   appointments_view   the dashboard's Appointments list was shown;
 --                       detail = the day
 --
