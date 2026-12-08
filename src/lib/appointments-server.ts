@@ -46,8 +46,9 @@ export interface AppointmentsReply {
 export class PracticeBetterUnavailable extends Error {}
 
 export const INSURANCE_LOOKUPS_AT_ONCE = 4;
-// Practice Better allows 5 requests a second; a day has about twenty
-// insurance patients. Past this the list is shown with what is known.
+// Practice Better allows 5 requests a second, and a day needs a look-up
+// for every patient with an insurance appointment. Past this the list is
+// shown with what is known.
 export const INSURANCE_LOOKUP_BUDGET_MS = 8_000;
 // Look-ups START at least this far apart (still at most
 // INSURANCE_LOOKUPS_AT_ONCE running): four quick answers in a row would

@@ -255,8 +255,9 @@ export default function AppointmentsPanel({ active }: { active: boolean }) {
   // Another day: its own list, from "Loading…". The day shown changes at
   // once. "Today" asks at once; ‹ › ask only DAY_STEP_WAIT_MS after the
   // LAST press, so stepping five days back is one load for the day landed
-  // on, not five (each is about twenty Practice Better requests and an
-  // audit row for a day never seen).
+  // on, not five (each asks Practice Better for the day and for every
+  // patient with an insurance appointment that day, and writes an audit
+  // row for a day never seen).
   const goTo = (day: string | null, { wait = false } = {}) => {
     askedRef.current = day;
     setAsked(day);

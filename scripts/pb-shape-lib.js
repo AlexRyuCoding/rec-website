@@ -11,10 +11,11 @@
 // Pure: no network, no process, no console.
 
 // The first amount after "copay" / "co-pay" / "co pay", any capitals. A
-// comma or a period may follow it; a percentage, a fraction, a date or a
-// thousands separator is not a co-pay, and then none is found.
+// comma or a period may follow it; a percentage, a fraction, a date, a
+// thousands separator or an amount it cannot read whole (a period with
+// more digits) is not a co-pay, and then none is found.
 const COPAY_PATTERN =
-  /\bco[\s-]?pay(?:ment)?s?\b\s*[:=-]?\s*\$?\s*(\d{1,5}(?:\.\d{1,2})?)(?![\d%]|,\d|\/\d)/i;
+  /\bco[\s-]?pay(?:ment)?s?\b\s*[:=-]?\s*\$?\s*(\d{1,5}(?:\.\d{1,2})?)(?![\d%]|[,./]\d)/i;
 // An insurance service: the name begins with the word "Insurance".
 const isInsuranceServiceName = (name) =>
   typeof name === "string" && /^\s*insurance\b/i.test(name);

@@ -356,6 +356,12 @@ const COPAY_CASES: [string, number | null][] = [
   ["COPAY 12/10/2026", null],
   ["COPAY $1,000", null],
   ["COPAY $ 20", 2000],
+  ["copay 12.5%", null],
+  ["copay 10.50%", null],
+  ["COPAY 12.10.2026", null],
+  ["COPAY $10.505", null],
+  ["COPAY $10/visit", 1000],
+  ["COPAY $10 - paid", 1000],
 ];
 const INSURANCE_CASES: [string | null, boolean][] = [
   ["Insurance 🏥 Follow Up Visit", true],

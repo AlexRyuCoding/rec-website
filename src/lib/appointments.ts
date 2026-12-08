@@ -172,13 +172,15 @@ export function noteText(raw: unknown): string | null {
 }
 
 // The first amount after "copay" / "co-pay" / "co pay", any capitals. A
-// comma or a period may follow it ("COPAY $10, Visit 4/5"); a percentage,
-// a fraction, a date or a thousands separator is not a co-pay ("copay
-// 20%", "COPAY 12/10/2026", "$1,000"), and then none is found. A copy of
+// comma or a period may follow it ("COPAY $10, Visit 4/5"), but not a
+// digit, "%", or a comma, period or slash with more digits: a percentage,
+// a fraction, a date, a thousands separator or an amount it cannot read
+// whole ("copay 12.5%", "COPAY 12/10/2026", "$1,000", "$10.505") is not a
+// co-pay, and then none is found. A copy of
 // COPAY_PATTERN in scripts/pb-shape-lib.js (a script cannot import from
 // src); appointments.test.ts holds the two together.
 const COPAY_PATTERN =
-  /\bco[\s-]?pay(?:ment)?s?\b\s*[:=-]?\s*\$?\s*(\d{1,5}(?:\.\d{1,2})?)(?![\d%]|,\d|\/\d)/i;
+  /\bco[\s-]?pay(?:ment)?s?\b\s*[:=-]?\s*\$?\s*(\d{1,5}(?:\.\d{1,2})?)(?![\d%]|[,./]\d)/i;
 
 // The co-pay a note names, in cents; null when it names none ("copay
 // waived", "COPAY: N/A").

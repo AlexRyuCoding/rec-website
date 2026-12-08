@@ -760,9 +760,11 @@ src/app/admin/dashboard/appointment-look.ts.
   note, so "(from note)" is an everyday sight. The pattern is
   COPAY_PATTERN: the first amount after "copay" / "co-pay" / "co pay",
   any capitals, with or without "$", ":" or a space; a comma or a period
-  may follow it ("COPAY $10, Visit 4/5"), but a percentage, a date, a
-  fraction or a thousands separator ("copay 20%", "COPAY 12/10/2026",
-  "copay 4/5", "$1,000") is refused and no co-pay is found. "COPAY $0"
+  may follow it ("COPAY $10, Visit 4/5", "Copay $10."), but not a
+  digit, "%", or a comma, period or slash with more digits — so a
+  percentage, a date, a fraction, a thousands separator or an amount it
+  cannot read whole ("copay 12.5%", "COPAY 12/10/2026", "copay 4/5",
+  "$1,000", "$10.505") is refused and no co-pay is found. "COPAY $0"
   is a co-pay of $0, "copay waived" is none. Nothing else in a note is
   interpreted ("Visit 4/5" and "Expires …" are shown, never read). Money
   arrives in cents (formatMoney).
@@ -852,7 +854,8 @@ src/app/admin/dashboard/appointment-look.ts.
   follows the server's today (the clinic's), not the computer's clock.
   ‹ › change the day shown at once but ask for it only 400 ms after the
   LAST press (DAY_STEP_WAIT_MS), so stepping five days back is one load,
-  not five (each about twenty Practice Better requests and an audit row);
+  not five (each asks Practice Better for the day and for every patient
+  with an insurance appointment that day, and writes an audit row);
   "Today", Refresh, "Try again" and the automatic refresh ask at once.
   Cancelled sessions (`cancelled`, or a confirmation status "cancelled" /
   "canceled") are counted in the summary line, not listed. A group
@@ -1080,7 +1083,7 @@ patient lands in the board's waiting list like any check-in.
 - The search stays on the dashboard, not on the rooms board: it shows
   full names and contact details, and the board is "First L." only.
 
-## Staff audit log (migrations 0015, 0016, 0019, 0022 — should be applied; 0023 applied 2026-12-07)
+## Staff audit log (migrations 0015, 0016, 0019, 0022, 0023 — applied)
 
 staff_audit_log: who signed in, and who did what with patient
 information, when, and to which patients — id, at, staff_email, action,

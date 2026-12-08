@@ -438,6 +438,10 @@ describe("COPAY_PATTERN", () => {
       "copay 4/5 visits",
       "COPAY 12/10/2026",
       "COPAY $1,000",
+      "copay 12.5%",
+      "copay 10.50%",
+      "COPAY 12.10.2026",
+      "COPAY $10.505",
     ]) {
       expect(COPAY_PATTERN.test(s), s).toBe(false);
     }

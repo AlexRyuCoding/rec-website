@@ -15,8 +15,9 @@ import type { PillLook } from "../ui/StatusPill";
 export const REFRESH_MS = 5 * 60_000;
 export const REFRESH_REST_MS = 30_000;
 // ‹ › change the day shown at once, but the new day is asked for only this
-// long after the LAST press: stepping five days back is one load (about
-// twenty Practice Better requests and an audit row), not five.
+// long after the LAST press: stepping five days back is one load, not five
+// (each asks Practice Better for the day and for every patient with an
+// insurance appointment that day, and writes an audit row).
 export const DAY_STEP_WAIT_MS = 400;
 
 // Existing tones only: each with its own shape as well as colour. A paid
