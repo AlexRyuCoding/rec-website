@@ -89,6 +89,44 @@ describe("parsePbAppointments", () => {
     expect(appointments[0].internalNotes).toEqual(["new", "old"]);
   });
 
+  it("reads notes as plain text, so the co-pay in a tagged note is found", () => {
+    const { appointments } = parsePbAppointments(
+      [
+        session({
+          internalNotesHistory: [
+            { notes: "<p>old</p>" },
+            { notes: "<p>COPAY&nbsp;$10</p><p>Visit 4/5</p>" },
+            { notes: "<p></p>" },
+          ],
+          notes: "a<br>b",
+          fee: { amount: 0 },
+        }),
+      ],
+      DAY
+    );
+    expect(appointments[0].internalNotes).toEqual([
+      "COPAY $10\nVisit 4/5",
+      "old",
+    ]);
+    expect(appointments[0].bookingNote).toBe("a\nb");
+    const row = appointmentRows(appointments, [], new Map())[0];
+    expect(row.fee).toEqual({ cents: 1000, fromNote: true });
+
+    const bold = parsePbAppointments(
+      [
+        session({
+          internalNotesHistory: [{ notes: "<p>COPAY <b>$10</b></p>" }],
+          fee: { amount: 0 },
+        }),
+      ],
+      DAY
+    ).appointments;
+    expect(appointmentRows(bold, [], new Map())[0].fee).toEqual({
+      cents: 1000,
+      fromNote: true,
+    });
+  });
+
   it("loses the odd field, not the row", () => {
     for (const fee of ["ten", { amount: -5 }, { amount: "10" }]) {
       const { appointments } = parsePbAppointments([session({ fee })], DAY);

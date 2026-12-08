@@ -101,7 +101,7 @@ export function parsePbAppointments(
     // Practice Better sends the history oldest first; the list shows the
     // newest first.
     const internalNotes = history
-      .map((entry) => text(asObject(entry)?.notes))
+      .map((entry) => noteText(asObject(entry)?.notes))
       .filter((note): note is string => note !== null)
       .reverse();
     const status = item.paymentStatus;
@@ -120,7 +120,7 @@ export function parsePbAppointments(
           : null,
       noShow: item.confirmationStatus === "noshow",
       internalNotes,
-      bookingNote: text(item.notes),
+      bookingNote: noteText(item.notes),
     });
   }
   appointments.sort(
