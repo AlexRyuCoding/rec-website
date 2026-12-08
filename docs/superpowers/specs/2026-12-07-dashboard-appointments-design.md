@@ -23,6 +23,9 @@ in one look.
 - (2026-12-07) For an insurance patient the appointment's fee SHOULD hold
   the co-pay. When it does not, the internal note has it. So: the fee
   first, the note second.
+- (2026-12-07) Every appointment shows everything asked for, whatever its
+  fee. No row is hidden, shortened or dimmed because the fee is $0 or the
+  visit is paid.
 - Each appointment has its own internal note(s). Notes are never taken
   from another appointment. A past day's appointments (with their own
   notes) are looked at only by opening that day — for charging a visit
@@ -35,8 +38,8 @@ in one look.
 2. Per appointment: time, patient's full name, service, practitioner,
    fee, co-pay found in the internal note, paid / partly paid / unpaid,
    insurance, the internal notes and the booking note.
-3. Appointments with something to collect stand out; appointments with
-   nothing to collect are visibly quiet. That is the minutes saved.
+3. Every row is complete and looks the same whatever the amount: the
+   fee is read down one column. That is the minutes saved.
 4. No extra clicks and no extra accounts: it opens with the dashboard.
 
 ## Non-goals
@@ -113,7 +116,7 @@ Setup · Log. `?tab=appointments` opens it directly.
 
 ```
 ‹  Mon, Dec 7 · Today  ›                      Updated 2:14 pm  [Refresh]
-14 appointments · 6 to collect · 2 cancelled are not shown
+14 appointments · 2 cancelled are not shown
 
 TIME      PATIENT        SERVICE · PRACTITIONER      FEE               PAID
 9:00 am   Ann Licater    Acupuncture · Dr. Bob Ryu   $10               ● Unpaid
@@ -130,15 +133,11 @@ TIME      PATIENT        SERVICE · PRACTITIONER      FEE               PAID
   or was not sent, the co-pay found in this appointment's internal note,
   marked "(from note)"; otherwise the fee as sent ("$0"), or "—" when
   none was sent. The note is on the row either way.
-- **To collect** (the row stands out, and is counted in the summary): the
-  appointment is unpaid or partly paid — or has no payment status — AND
-  that amount is more than $0.
-- **Nothing to collect** (the row is quiet): paid; or the amount is $0.
-- **Unknown**: no fee was sent and the note has no co-pay. Shown as "—",
-  neither standing out nor quiet.
+- **Every row shows all of it, the same way**, whatever the amount and
+  whether or not it is paid. The page does not sort, group, hide, dim or
+  mark rows by what is owed; the Fee and Paid columns say it.
 - The co-payment on an insurance policy is shown on the insurance line
-  but decides nothing: the note is where the clinic writes what to
-  collect.
+  as Practice Better holds it; it is never used as the Fee.
 - **Paid** is a pill, like every status on the dashboard: Paid / Partly
   paid / Unpaid, each with its own shape as well as colour; "—" when
   Practice Better recorded none.
@@ -262,8 +261,7 @@ What follows from it:
 - Insurance shows payer, co-payment and deductible; member and group ids
   are left off — they are not needed to see what a patient pays.
 - No dollar total for the day: part of it would come from free text and
-  it would look more certain than it is. The count "6 to collect" is
-  shown instead.
+  it would look more certain than it is.
 - Cancelled appointments are counted, not listed.
 - Any day can be opened, one day at a time; no range, no export.
 - The tab sits second, after Check-ins.
@@ -274,13 +272,12 @@ What follows from it:
 - Names and layout of the new files beyond those named here; the panel
   follows the staff look (pieces in `src/app/admin/ui/`, `ui-*` colours
   only, pills for statuses) and the Check-ins panel's habits.
-- The exact look of "stands out" and "quiet" within the staff look, and
-  the pill shapes for the three payment statuses (never colour alone).
+- The pill shapes for the three payment statuses (never colour alone).
 - Whether the tab stays mounted when another tab shows (it should not
   refresh while hidden either way).
 - How a day is validated and how far it may be from today.
 - The tests: the parser against odd and missing fields, `copayFromNote`
-  (the owner's example among the cases), the to-collect rule, the route
+  (the owner's example among the cases), the Fee column's rule (fee, then note), the route
   (locked, no-store, logged once), and the lists in
   `staff-route.test.ts`.
 - CLAUDE.md gets a section for this feature when it is built.
