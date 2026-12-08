@@ -148,10 +148,13 @@ export interface PbClientRecord {
   };
 }
 
+// `token`: one already had by the caller, so many records in a row cost one
+// sign-in instead of one each. Without it, a fresh one is fetched.
 export async function fetchClientRecord(
-  recordId: string
+  recordId: string,
+  token?: string
 ): Promise<PbClientRecord | null> {
-  const token = await getPbToken();
+  token ??= await getPbToken();
   const res = await fetchWithTimeout(
     `${PB_BASE}/consultant/records/${encodeURIComponent(recordId)}`,
     { headers: { Authorization: `Bearer ${token}` } },

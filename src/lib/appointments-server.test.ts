@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { fetchClientRecord, getPbToken } from "./practice-better";
 import {
   createInsuranceMemo,
   INSURANCE_LOOKUP_BUDGET_MS,
@@ -8,6 +9,12 @@ import {
 import { fakeSupabase } from "./testing/fake-supabase";
 
 // 7 December 2026, 10:00 in the clinic (UTC-8).
+vi.mock("./practice-better", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./practice-better")>()),
+  getPbToken: vi.fn(),
+  fetchClientRecord: vi.fn(),
+}));
+
 const DAY = "2026-12-07";
 const local = (time: string, day = DAY) => `${day}T${time}:00-08:00`;
 const NOW = Date.parse(local("10:00"));
@@ -357,5 +364,61 @@ describe("loadAppointments", () => {
         "PB insurance lookup failed",
       ]).toContain(call[0]);
     }
+  });
+
+  describe("the default look-up", () => {
+    const five = Array.from({ length: 5 }, (_, i) => patient(i + 1));
+    const items = five.map((p, i) =>
+      insurance(`s${i}`, p.pb_client_id, `${String(8 + i).padStart(2, "0")}:00`)
+    );
+
+    it("one sign-in to Practice Better per load", async () => {
+      vi.mocked(getPbToken).mockReset().mockResolvedValue("tok");
+      vi.mocked(fetchClientRecord).mockReset().mockResolvedValue({ id: "rec" });
+      const db = fakeSupabase({ patients: five });
+      await loadAppointments(db.client, DAY, NOW, {
+        fetchDay: day(items),
+        memo: createInsuranceMemo(),
+      });
+      expect(getPbToken).toHaveBeenCalledTimes(1);
+      expect(fetchClientRecord).toHaveBeenCalledTimes(5);
+      for (const call of vi.mocked(fetchClientRecord).mock.calls) {
+        expect(call[1]).toBe("tok");
+      }
+    });
+
+    it("no insurance appointment, no sign-in", async () => {
+      vi.mocked(getPbToken).mockReset();
+      vi.mocked(fetchClientRecord).mockReset();
+      const db = fakeSupabase({ patients: five });
+      await loadAppointments(db.client, DAY, NOW, {
+        fetchDay: day([pbItem("s1", "pb-1", "09:00")]),
+        memo: createInsuranceMemo(),
+      });
+      expect(getPbToken).not.toHaveBeenCalled();
+      expect(fetchClientRecord).not.toHaveBeenCalled();
+    });
+
+    it("the sign-in fails", async () => {
+      vi.mocked(getPbToken)
+        .mockReset()
+        .mockRejectedValue(new Error("secret pb-1 token"));
+      vi.mocked(fetchClientRecord).mockReset();
+      const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+      const db = fakeSupabase({ patients: five });
+      const { reply } = await loadAppointments(db.client, DAY, NOW, {
+        fetchDay: day(items),
+        memo: createInsuranceMemo(),
+      });
+      expect(reply.rows.map((r) => r.insurance?.status)).toEqual(
+        Array(5).fill("unknown")
+      );
+      expect(getPbToken).toHaveBeenCalledTimes(1);
+      expect(fetchClientRecord).not.toHaveBeenCalled();
+      for (const call of spy.mock.calls) {
+        expect(call).toEqual(["PB insurance lookup failed"]);
+      }
+      expect(spy).toHaveBeenCalled();
+    });
   });
 });

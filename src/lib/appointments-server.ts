@@ -26,6 +26,7 @@ import {
   clinicDayBounds,
   fetchClientRecord,
   fetchDaySessionItems,
+  getPbToken,
 } from "./practice-better";
 
 export interface AppointmentsReply {
@@ -69,6 +70,18 @@ export function createInsuranceMemo(): InsuranceMemo {
 // One per server process.
 const processMemo = createInsuranceMemo();
 
+// The default look-up for ONE load: the sign-in to Practice Better is asked
+// for once, on the first look-up (a day with no insurance appointment asks
+// for none), and every look-up of the load carries it. If the sign-in
+// fails, every look-up of the load fails with it.
+function sharedTokenFetchRecord(): (pbClientId: string) => Promise<unknown> {
+  let token: Promise<string> | undefined;
+  return async (pbClientId) => {
+    token ??= getPbToken();
+    return fetchClientRecord(pbClientId, await token);
+  };
+}
+
 export async function loadAppointments(
   supabase: SupabaseClient,
   day: string,
@@ -80,7 +93,7 @@ export async function loadAppointments(
   } = {}
 ): Promise<{ reply: AppointmentsReply; patientIds: string[] }> {
   const fetchDay = deps.fetchDay ?? fetchDaySessionItems;
-  const fetchRecord = deps.fetchRecord ?? fetchClientRecord;
+  const fetchRecord = deps.fetchRecord ?? sharedTokenFetchRecord();
   const memo = (deps.memo ?? processMemo) as MemoState;
   const today = clinicDayBounds(new Date(nowMs)).day;
 
