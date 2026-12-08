@@ -6,6 +6,7 @@ const lib = require("./pb-brief-shape-lib.js") as {
   summarizeBriefShape: (input: {
     taskLists: unknown[];
     sessions: unknown[];
+    sessionsCheck?: unknown;
     formChecks: unknown[];
     receiptChecks: unknown[];
   }) => string[];
@@ -202,6 +203,54 @@ describe("summarizeBriefShape", () => {
     expect(text).toContain('  notes containing the word "visit": 3/4');
     expect(text).toContain("  notes where the rule reads a visit count: 2/4");
     expect(text).toContain("    last 1 | one left 1 | more left 0 | over 0");
+  });
+
+  it("says on stdout that the sessions could not be read", () => {
+    const i = {
+      ...input(),
+      sessions: [],
+      sessionsCheck: { ok: false, failure: `HTTP 502 ${S}` },
+    };
+    const text = out(i);
+    expect(text).toContain("sessions today: failed (HTTP 502)");
+    expect(text).toContain(
+      "G4 and the Initial Visit form checks could not be made"
+    );
+    expect(text).not.toContain("sessions today: 0");
+    expect(text).not.toMatch(/SENTINEL/);
+    expect(out({ ...input(), sessionsCheck: { ok: true } })).toContain(
+      "sessions today: 4"
+    );
+  });
+
+  it("never echoes a failure that is not an HTTP status", () => {
+    const f = (failure: string) =>
+      out({ ...input(), sessionsCheck: { ok: false, failure } });
+    expect(f("no response")).toContain("sessions today: failed (no response)");
+    const odd = f(`${S} secret body`);
+    expect(odd).toContain("sessions today: failed (no response)");
+    expect(odd).not.toMatch(/SENTINEL|secret/);
+    const forms = { ...input(), formChecks: [{ ok: false, failure: S }] };
+    expect(out(forms)).toContain(
+      "Initial Visit patient 1: failed (no response)"
+    );
+  });
+
+  it("counts the requests that belong to the patient asked for", () => {
+    const mk = (id: string) => ({ ...formsA, askedId: id });
+    formsA.items[1] = {
+      ...formsA.items[1],
+      clientRecord: { id: `${S}-X` },
+    } as never;
+    (formsA.items[0] as Record<string, unknown>).clientRecord = {
+      id: `${S}-A`,
+    };
+    const text = out({ ...input(), formChecks: [mk(`${S}-A`)] });
+    expect(text).toContain("  for the patient asked: 1 of 2");
+    expect(text).not.toMatch(/SENTINEL/);
+    expect(out({ ...input(), formChecks: [formsA] })).toContain(
+      "  for the patient asked: 0 of 2"
+    );
   });
 
   it("survives junk", () => {

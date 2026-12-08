@@ -19,14 +19,11 @@ const RECEIPT_FORM_PATTERN = /^\s*herbal\s+medicine\s+receipt\b/i;
 const VISIT_COUNT_PATTERN =
   /\bvisits?\s*[#:]?\s*(\d{1,3})\s*(?:\/|of)\s*(\d{1,3})(?!\d|\s*\/\s*\d)/i;
 const DUE_LINE_PATTERN =
-  // eslint-disable-next-line no-useless-escape -- the pattern is kept letter for letter as in src/lib/brief.ts
-  /^\s*due(?:\s+date)?\s*[:\-]?\s*(?:[a-z]{3,9}\.?,?\s+)?(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})\s*$/i;
+  /^\s*due(?:\s+date)?\s*[:-]?\s*(?:[a-z]{3,9}\.?,?\s+)?(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})\s*$/i;
 const ORDERED_LINE_PATTERN =
-  // eslint-disable-next-line no-useless-escape -- the pattern is kept letter for letter as in src/lib/brief.ts
-  /^\s*date\s+ordered\s*[:\-]?\s*(?:[a-z]{3,9}\.?,?\s+)?(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})\b/i;
+  /^\s*date\s+ordered\s*[:-]?\s*(?:[a-z]{3,9}\.?,?\s+)?(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})\b/i;
 const BALANCE_LINE_PATTERN =
-  // eslint-disable-next-line no-useless-escape -- the pattern is kept letter for letter as in src/lib/brief.ts
-  /^\s*balance(?:\s+due)?\s*[:\-]?\s*\$?\s*(\d{1,5}(?:\.\d{1,2})?)\s*$/i;
+  /^\s*balance(?:\s+due)?\s*[:-]?\s*\$?\s*(\d{1,5}(?:\.\d{1,2})?)\s*$/i;
 
 const MAX_PATIENTS = 5;
 
@@ -211,6 +208,7 @@ function formLines(label, checks) {
     }
     lines.push(
       `${head} HTTP ok | requests ${items.length} | hasMore ${check.hasMore === true ? "true" : check.hasMore === false ? "false" : "not said"}`,
+      `  for the patient asked: ${items.filter((r) => typeof check.askedId === "string" && isObject(r.clientRecord) && r.clientRecord.id === check.askedId).length} of ${items.length}`,
       `  completed: true ${done.true} | false ${done.false} | other ${done.other}`,
       `  form.name types: ${typeCounts(items.map((r) => (isObject(r.form) ? r.form.name : undefined)))}`,
       `  dateCompleted types: ${typeCounts(items.map((r) => r.dateCompleted))}`,
@@ -229,7 +227,13 @@ const hasReceipt = (check) =>
       RECEIPT_FORM_PATTERN.test(r.form.name)
   );
 
-function sessionLines(sessions) {
+function sessionLines(sessions, sessionsCheck) {
+  if (isObject(sessionsCheck) && sessionsCheck.ok !== true) {
+    return [
+      `sessions today: failed (${failureWords(sessionsCheck.failure)})`,
+      "  G4 and the Initial Visit form checks could not be made",
+    ];
+  }
   const live = liveSessions(sessions);
   const noteTexts = (s) =>
     (Array.isArray(s.internalNotesHistory) ? s.internalNotesHistory : [])
@@ -274,6 +278,7 @@ function sessionLines(sessions) {
 function summarizeBriefShape({
   taskLists,
   sessions,
+  sessionsCheck,
   formChecks,
   receiptChecks,
 }) {
@@ -295,7 +300,7 @@ function summarizeBriefShape({
     `herbal patients with a completed receipt request: ${receipts.filter(hasReceipt).length}/${receipts.length}`,
     "",
     "G4  today's sessions",
-    ...sessionLines(sessions)
+    ...sessionLines(sessions, sessionsCheck)
   );
   return lines;
 }

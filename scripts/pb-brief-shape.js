@@ -81,14 +81,14 @@ async function main() {
   const formsFor = async (ids) => {
     const checks = [];
     for (const id of ids) {
-      checks.push(
-        await ask(
-          "form requests of one patient",
-          "/consultant/formrequests",
-          { records: id, limit: "100" },
-          auth
-        )
+      const reply = await ask(
+        "form requests of one patient",
+        "/consultant/formrequests",
+        { records: id, limit: "100" },
+        auth
       );
+      // The id is only compared with the reply's, never printed.
+      checks.push({ ...reply, askedId: id });
     }
     return checks;
   };
@@ -98,6 +98,7 @@ async function main() {
   for (const line of summarizeBriefShape({
     taskLists,
     sessions,
+    sessionsCheck: { ok: sessionsReply.ok, failure: sessionsReply.failure },
     formChecks,
     receiptChecks,
   })) {
