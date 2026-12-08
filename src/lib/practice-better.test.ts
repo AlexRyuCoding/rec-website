@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fetchClientRecord } from "./practice-better";
+import {
+  fetchClientRecord,
+  fetchFormRequestItems,
+  fetchOpenTaskItems,
+} from "./practice-better";
 
 const reply = (body: unknown) =>
   new Response(JSON.stringify(body), { status: 200 });
@@ -40,5 +44,91 @@ describe("fetchClientRecord", () => {
     ];
     expect(url).toContain("/consultant/records/id");
     expect(init.headers).toEqual({ Authorization: "Bearer fresh" });
+  });
+});
+
+const tokenOr = (body: (url: string) => Response) =>
+  vi.fn(async (url: string) =>
+    url.includes("/oauth2/token") ? reply({ access_token: "tok" }) : body(url)
+  );
+
+describe("fetchOpenTaskItems", () => {
+  it("asks for the open consultant tasks, 100 a page", async () => {
+    vi.stubEnv("PB_CLIENT_ID", "a");
+    vi.stubEnv("PB_CLIENT_SECRET", "b");
+    const fetchMock = tokenOr(() => reply({ items: [{ id: "t1" }] }));
+    vi.stubGlobal("fetch", fetchMock);
+    const out = await fetchOpenTaskItems();
+    expect(out).toEqual({ items: [{ id: "t1" }], complete: true });
+    const url = new URL((fetchMock.mock.calls[1] as unknown as [string])[0]);
+    expect(url.pathname).toBe("/consultant/reminders");
+    expect(url.searchParams.get("completed")).toBe("false");
+    expect(url.searchParams.get("type")).toBe("consultant");
+    expect(url.searchParams.get("limit")).toBe("100");
+  });
+
+  it("pages with before_id and stops at 3 pages, incomplete", async () => {
+    vi.stubEnv("PB_CLIENT_ID", "a");
+    vi.stubEnv("PB_CLIENT_SECRET", "b");
+    let n = 0;
+    const fetchMock = tokenOr(() => {
+      n++;
+      return reply({ items: [{ id: `t${n}` }], hasMore: true });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const out = await fetchOpenTaskItems();
+    expect(out.complete).toBe(false);
+    expect(out.items).toHaveLength(3);
+    const urls = fetchMock.mock.calls
+      .map((c) => (c as unknown as [string])[0])
+      .filter((u) => !u.includes("/oauth2/token"));
+    expect(urls).toHaveLength(3);
+    expect(new URL(urls[0]).searchParams.get("before_id")).toBeNull();
+    expect(new URL(urls[1]).searchParams.get("before_id")).toBe("t1");
+    expect(new URL(urls[2]).searchParams.get("before_id")).toBe("t2");
+  });
+
+  it("throws on a server error", async () => {
+    vi.stubEnv("PB_CLIENT_ID", "a");
+    vi.stubEnv("PB_CLIENT_SECRET", "b");
+    vi.stubGlobal(
+      "fetch",
+      tokenOr(() => new Response("no", { status: 500 }))
+    );
+    await expect(fetchOpenTaskItems()).rejects.toThrow();
+  });
+});
+
+describe("fetchFormRequestItems", () => {
+  it("asks for one patient's requests with the token it is given", async () => {
+    const fetchMock = vi.fn(async () => reply({ items: [{ a: 1 }] }));
+    vi.stubGlobal("fetch", fetchMock);
+    const out = await fetchFormRequestItems("pb 1", "tok");
+    expect(out).toEqual({ items: [{ a: 1 }], complete: true });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [
+      string,
+      RequestInit,
+    ];
+    expect(new URL(url).pathname).toBe("/consultant/formrequests");
+    expect(new URL(url).searchParams.get("records")).toBe("pb 1");
+    expect(new URL(url).searchParams.get("limit")).toBe("100");
+    expect(init.headers).toEqual({ Authorization: "Bearer tok" });
+  });
+
+  it("is incomplete when Practice Better says there is more", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => reply({ items: [], hasMore: true }))
+    );
+    expect((await fetchFormRequestItems("x", "tok")).complete).toBe(false);
+  });
+
+  it("throws on a non-2xx", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("no", { status: 503 }))
+    );
+    await expect(fetchFormRequestItems("x", "tok")).rejects.toThrow();
   });
 });

@@ -226,3 +226,66 @@ export async function fetchDaySessionItems(
   }
   return { items, complete: false };
 }
+
+// The open tasks of the team (the Herbal Med orders are `consultant` tasks),
+// raw, to be read with parsePbTasks (brief.ts). Pages walk with before_id as
+// fetchDaySessionItems does; at most 3 pages of 100, then `complete` is
+// false. Throws if Practice Better cannot be reached or refuses.
+const TASKS_MAX_PAGES = 3;
+export async function fetchOpenTaskItems(): Promise<{
+  items: unknown[];
+  complete: boolean;
+}> {
+  const token = await getPbToken();
+  const items: unknown[] = [];
+  const seen = new Set<string>();
+  let cursor: string | null = null;
+  for (let page = 0; page < TASKS_MAX_PAGES; page++) {
+    const params = new URLSearchParams({
+      completed: "false",
+      type: "consultant",
+      limit: "100",
+    });
+    if (cursor) params.set("before_id", cursor);
+    const res = await fetchWithTimeout(
+      `${PB_BASE}/consultant/reminders?${params}`,
+      { headers: { Authorization: `Bearer ${token}` } },
+      PB_LIST_TIMEOUT_MS
+    );
+    if (!res.ok) throw new Error(`PB tasks fetch failed: ${res.status}`);
+    const data = (await res.json()) as { items?: unknown[]; hasMore?: boolean };
+    let added = 0;
+    let lastId: string | null = null;
+    for (const item of data.items ?? []) {
+      const id = (item as { id?: unknown } | null)?.id;
+      if (typeof id !== "string" || seen.has(id)) continue;
+      seen.add(id);
+      items.push(item);
+      lastId = id;
+      added++;
+    }
+    if (!data.hasMore) return { items, complete: true };
+    if (added === 0 || !lastId) return { items, complete: false };
+    cursor = lastId;
+  }
+  return { items, complete: false };
+}
+
+// One patient's form requests, raw, one page of 100: `complete` is false
+// when Practice Better says there are more. With a token the caller already
+// has, a run of patients costs one sign-in. Throws on a non-2xx.
+export async function fetchFormRequestItems(
+  recordId: string,
+  token?: string
+): Promise<{ items: unknown[]; complete: boolean }> {
+  token ??= await getPbToken();
+  const params = new URLSearchParams({ records: recordId, limit: "100" });
+  const res = await fetchWithTimeout(
+    `${PB_BASE}/consultant/formrequests?${params}`,
+    { headers: { Authorization: `Bearer ${token}` } },
+    PB_TIMEOUT_MS
+  );
+  if (!res.ok) throw new Error(`PB form requests fetch failed: ${res.status}`);
+  const data = (await res.json()) as { items?: unknown[]; hasMore?: boolean };
+  return { items: data.items ?? [], complete: !data.hasMore };
+}
