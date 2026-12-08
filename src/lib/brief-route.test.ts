@@ -26,14 +26,16 @@ vi.mock("@/lib/practice-better", async (importOriginal) => ({
   fetchFormRequestItems: vi.fn(),
 }));
 
-import { GET } from "@/app/api/admin/brief/route";
-import {
-  fetchClientRecord,
-  fetchDaySessionItems,
-  fetchFormRequestItems,
-  fetchOpenTaskItems,
-  getPbToken,
-} from "@/lib/practice-better";
+// The route keeps a process-wide memo of settled answers (forms complete,
+// receipt signed, insurance on file) for the clinic day, and these tests
+// share ids on one fake day. The modules are loaded afresh for every test
+// (beforeEach), so no answer settled in one case can reach another.
+let GET: typeof import("@/app/api/admin/brief/route").GET;
+let fetchClientRecord: typeof import("@/lib/practice-better").fetchClientRecord;
+let fetchDaySessionItems: typeof import("@/lib/practice-better").fetchDaySessionItems;
+let fetchFormRequestItems: typeof import("@/lib/practice-better").fetchFormRequestItems;
+let fetchOpenTaskItems: typeof import("@/lib/practice-better").fetchOpenTaskItems;
+let getPbToken: typeof import("@/lib/practice-better").getPbToken;
 
 // 8 December 2026, 10:00 in the clinic (UTC-8).
 const DAY = "2026-12-08";
@@ -101,7 +103,16 @@ const logCalls = () =>
     spy.mock.calls.map((args) => [LOG_METHODS[i], ...args])
   );
 
-beforeEach(() => {
+beforeEach(async () => {
+  vi.resetModules();
+  ({ GET } = await import("@/app/api/admin/brief/route"));
+  ({
+    fetchClientRecord,
+    fetchDaySessionItems,
+    fetchFormRequestItems,
+    fetchOpenTaskItems,
+    getPbToken,
+  } = await import("@/lib/practice-better"));
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(NOW);
   session.dashAt = NOW;
@@ -208,7 +219,11 @@ describe("GET /api/admin/brief", () => {
   it("the audit row and the logs carry no note, task text or form name", async () => {
     vi.mocked(fetchDaySessionItems).mockImplementation(
       list([
-        sessionItem("s1", "pb-1", "09:00", {
+        // A new patient (initial visit) with an unfilled form...
+        sessionItem("s1", "pb-1", "09:00"),
+        // ...and a follow-up with a visit count running out.
+        sessionItem("s2", "pb-2", "10:00", {
+          service: { name: "Acupuncture Follow Up Visit" },
           internalNotesHistory: [
             { notes: "COPAY $10, Visit 4/5 SENTINEL-NOTE" },
           ],
@@ -219,18 +234,25 @@ describe("GET /api/admin/brief", () => {
       list([
         {
           ...taskItem("t2", "pb-2"),
-          title: "🌿🍵Herbal Med SENTINEL-TASK",
+          notes:
+            "<p>Date Ordered: TUE 12/01/26</p><p>Due: MON 12/14/26</p><p>SENTINEL-TASK</p>",
         },
       ])
     );
-    vi.mocked(fetchFormRequestItems).mockResolvedValue({
-      items: [{ form: { name: "SENTINEL-FORM" }, completed: false }],
+    vi.mocked(fetchFormRequestItems).mockImplementation(async (id: string) => ({
+      items:
+        id === "pb-1"
+          ? [{ form: { name: "SENTINEL-FORM" }, completed: false }]
+          : [],
       complete: true,
-    });
+    }));
     const { status, body } = await ask();
     expect(status).toBe(200);
-    // It reached the reply, so the checks below mean something.
-    expect(JSON.stringify(body)).toContain("SENTINEL-NOTE");
+    // All three reached the reply, so the checks below mean something.
+    const reply = JSON.stringify(body);
+    expect(reply).toContain("SENTINEL-NOTE");
+    expect(reply).toContain("SENTINEL-TASK");
+    expect(reply).toContain("SENTINEL-FORM");
     expect(auditRows()).toHaveLength(1);
     expect(JSON.stringify(auditRows())).not.toMatch(/SENTINEL/);
     for (const spy of logged) {
