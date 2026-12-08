@@ -1,0 +1,361 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  createInsuranceMemo,
+  INSURANCE_LOOKUP_BUDGET_MS,
+  loadAppointments,
+  PracticeBetterUnavailable,
+} from "./appointments-server";
+import { fakeSupabase } from "./testing/fake-supabase";
+
+// 7 December 2026, 10:00 in the clinic (UTC-8).
+const DAY = "2026-12-07";
+const local = (time: string, day = DAY) => `${day}T${time}:00-08:00`;
+const NOW = Date.parse(local("10:00"));
+const DAY_MS = 86_400_000;
+const iso = (ms: number) => new Date(ms).toISOString();
+
+const pbItem = (
+  id: string,
+  pbClientId: string,
+  time: string,
+  extra: Record<string, unknown> = {}
+) => ({
+  id,
+  sessionDate: local(time),
+  cancelled: false,
+  clientRecord: {
+    id: pbClientId,
+    profile: { firstName: "Pb", lastName: "Name" },
+  },
+  service: { name: "Acupuncture" },
+  ...extra,
+});
+const insurance = (id: string, pbClientId: string, time: string) =>
+  pbItem(id, pbClientId, time, { service: { name: "Insurance Acupuncture" } });
+
+const patient = (n: number) => ({
+  id: `p${n}`,
+  first_name: `First${n}`,
+  last_name: `Last${n}`,
+  pb_client_id: `pb-${n}`,
+});
+
+const withPolicy = {
+  profile: {
+    healthInsuranceProfile: { policies: [{ payer: { name: "Aetna" } }] },
+  },
+};
+const withNone = { profile: {} };
+
+const day =
+  (items: unknown[], complete = true) =>
+  async () => ({
+    items,
+    complete,
+  });
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+describe("loadAppointments", () => {
+  it("lists the day in time order with names from our table", async () => {
+    const db = fakeSupabase({ patients: [patient(1), patient(2)] });
+    const { reply, patientIds } = await loadAppointments(db.client, DAY, NOW, {
+      fetchDay: day([
+        pbItem("s2", "pb-2", "11:00"),
+        pbItem("s1", "pb-1", "09:00"),
+      ]),
+      memo: createInsuranceMemo(),
+    });
+    expect(reply.rows.map((r) => r.name)).toEqual([
+      "First1 Last1",
+      "First2 Last2",
+    ]);
+    expect(patientIds.sort()).toEqual(["p1", "p2"]);
+    expect(reply.day).toBe(DAY);
+    expect(reply.today).toBe(DAY);
+    expect(reply.fetchedAt).toBe(iso(NOW));
+  });
+
+  it("a patient not in our table keeps the name Practice Better sent", async () => {
+    const db = fakeSupabase({ patients: [] });
+    const { reply, patientIds } = await loadAppointments(db.client, DAY, NOW, {
+      fetchDay: day([pbItem("s1", "pb-9", "09:00")]),
+      memo: createInsuranceMemo(),
+    });
+    expect(reply.rows[0].name).toBe("Pb Name");
+    expect(reply.rows[0].patientId).toBeNull();
+    expect(patientIds).toEqual([]);
+  });
+
+  it("asks Practice Better for the day asked, not for today", async () => {
+    const db = fakeSupabase({ patients: [] });
+    let asked: Date | null = null;
+    await loadAppointments(db.client, "2026-12-05", NOW, {
+      fetchDay: async (at: Date) => {
+        asked = at;
+        return { items: [], complete: true };
+      },
+      memo: createInsuranceMemo(),
+    });
+    expect(
+      asked!.toLocaleDateString("en-CA", { timeZone: "America/Los_Angeles" })
+    ).toBe("2026-12-05");
+  });
+
+  it("Practice Better down -> PracticeBetterUnavailable", async () => {
+    const db = fakeSupabase({ patients: [] });
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    await expect(
+      loadAppointments(db.client, DAY, NOW, {
+        fetchDay: async () => {
+          throw new Error("PB down");
+        },
+        memo: createInsuranceMemo(),
+      })
+    ).rejects.toBeInstanceOf(PracticeBetterUnavailable);
+    expect(spy.mock.calls).toEqual([["PB appointments fetch failed"]]);
+  });
+
+  it("patients cannot be read -> throws", async () => {
+    const db = fakeSupabase(
+      { patients: [patient(1)] },
+      { onQuery: () => "XX000" }
+    );
+    await expect(
+      loadAppointments(db.client, DAY, NOW, {
+        fetchDay: day([pbItem("s1", "pb-1", "09:00")]),
+        memo: createInsuranceMemo(),
+      })
+    ).rejects.toThrow("patients fetch failed");
+  });
+
+  it("an incomplete day says so", async () => {
+    const db = fakeSupabase({ patients: [] });
+    const { reply } = await loadAppointments(db.client, DAY, NOW, {
+      fetchDay: day([], false),
+      memo: createInsuranceMemo(),
+    });
+    expect(reply.complete).toBe(false);
+  });
+
+  it("looks up insurance only for insurance services", async () => {
+    const db = fakeSupabase({ patients: [patient(1), patient(2)] });
+    const asked: string[] = [];
+    const { reply } = await loadAppointments(db.client, DAY, NOW, {
+      fetchDay: day([
+        insurance("s1", "pb-1", "09:00"),
+        pbItem("s2", "pb-2", "10:00"),
+      ]),
+      fetchRecord: async (id) => {
+        asked.push(id);
+        return withPolicy;
+      },
+      memo: createInsuranceMemo(),
+    });
+    expect(asked).toEqual(["pb-1"]);
+    expect(reply.rows[1].insurance).toBeNull();
+  });
+
+  it("one look-up per patient with two insurance appointments", async () => {
+    const db = fakeSupabase({ patients: [patient(1)] });
+    const asked: string[] = [];
+    await loadAppointments(db.client, DAY, NOW, {
+      fetchDay: day([
+        insurance("s1", "pb-1", "09:00"),
+        insurance("s2", "pb-1", "15:00"),
+      ]),
+      fetchRecord: async (id) => {
+        asked.push(id);
+        return withPolicy;
+      },
+      memo: createInsuranceMemo(),
+    });
+    expect(asked).toEqual(["pb-1"]);
+  });
+
+  it("on file / none / could not check", async () => {
+    const db = fakeSupabase({ patients: [patient(1), patient(2), patient(3)] });
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { reply } = await loadAppointments(db.client, DAY, NOW, {
+      fetchDay: day([
+        insurance("s1", "pb-1", "09:00"),
+        insurance("s2", "pb-2", "10:00"),
+        insurance("s3", "pb-3", "11:00"),
+      ]),
+      fetchRecord: async (id) => {
+        if (id === "pb-1") return withPolicy;
+        if (id === "pb-2") return withNone;
+        throw new Error("boom");
+      },
+      memo: createInsuranceMemo(),
+    });
+    expect(reply.rows.map((r) => r.insurance)).toEqual([
+      { status: "on_file", payer: "Aetna" },
+      { status: "none", payer: null },
+      { status: "unknown", payer: null },
+    ]);
+    expect(spy).toHaveBeenCalledWith("PB insurance lookup failed");
+  });
+
+  it("a record that says nothing is unknown, not none", async () => {
+    const db = fakeSupabase({ patients: [patient(1), patient(2)] });
+    const { reply } = await loadAppointments(db.client, DAY, NOW, {
+      fetchDay: day([
+        insurance("s1", "pb-1", "09:00"),
+        insurance("s2", "pb-2", "10:00"),
+      ]),
+      fetchRecord: async (id) => (id === "pb-1" ? null : {}),
+      memo: createInsuranceMemo(),
+    });
+    expect(reply.rows.map((r) => r.insurance?.status)).toEqual([
+      "unknown",
+      "unknown",
+    ]);
+  });
+
+  it("remembers yes, asks no again", async () => {
+    const db = fakeSupabase({ patients: [patient(1), patient(2)] });
+    const memo = createInsuranceMemo();
+    const asked: string[] = [];
+    let twoHasPolicy = false;
+    const deps = {
+      fetchDay: day([
+        insurance("s1", "pb-1", "09:00"),
+        insurance("s2", "pb-2", "10:00"),
+      ]),
+      fetchRecord: async (id: string) => {
+        asked.push(id);
+        return id === "pb-1" || twoHasPolicy ? withPolicy : withNone;
+      },
+      memo,
+    };
+    const first = await loadAppointments(db.client, DAY, NOW, deps);
+    expect(first.reply.rows[1].insurance?.status).toBe("none");
+    twoHasPolicy = true;
+    const second = await loadAppointments(db.client, DAY, NOW + 1000, deps);
+    expect(asked.filter((id) => id === "pb-1")).toHaveLength(1);
+    expect(asked.filter((id) => id === "pb-2")).toHaveLength(2);
+    expect(second.reply.rows.map((r) => r.insurance)).toEqual([
+      { status: "on_file", payer: "Aetna" },
+      { status: "on_file", payer: "Aetna" },
+    ]);
+  });
+
+  it("a remembered yes is not used on another clinic day", async () => {
+    const db = fakeSupabase({ patients: [patient(1)] });
+    const memo = createInsuranceMemo();
+    let count = 0;
+    const deps = {
+      fetchDay: day([insurance("s1", "pb-1", "09:00")]),
+      fetchRecord: async () => {
+        count++;
+        return withPolicy;
+      },
+      memo,
+    };
+    await loadAppointments(db.client, DAY, NOW, deps);
+    await loadAppointments(db.client, DAY, NOW + DAY_MS, deps);
+    expect(count).toBe(2);
+  });
+
+  it("never more than four look-ups at once", async () => {
+    const patients = Array.from({ length: 10 }, (_, i) => patient(i + 1));
+    const db = fakeSupabase({ patients });
+    let running = 0;
+    let max = 0;
+    await loadAppointments(db.client, DAY, NOW, {
+      fetchDay: day(
+        patients.map((p, i) =>
+          insurance(
+            `s${i}`,
+            p.pb_client_id,
+            `${String(8 + i).padStart(2, "0")}:00`
+          )
+        )
+      ),
+      fetchRecord: async () => {
+        running++;
+        max = Math.max(max, running);
+        for (let i = 0; i < 5; i++) await Promise.resolve();
+        running--;
+        return withNone;
+      },
+      memo: createInsuranceMemo(),
+    });
+    expect(max).toBe(4);
+  });
+
+  it("a look-up that never answers leaves that row unknown and the list still arrives", async () => {
+    vi.useFakeTimers();
+    const db = fakeSupabase({ patients: [patient(1), patient(2), patient(3)] });
+    const load = loadAppointments(db.client, DAY, NOW, {
+      fetchDay: day([
+        insurance("s1", "pb-1", "09:00"),
+        insurance("s2", "pb-2", "10:00"),
+        insurance("s3", "pb-3", "11:00"),
+      ]),
+      fetchRecord: (id) =>
+        id === "pb-2" ? new Promise(() => {}) : Promise.resolve(withPolicy),
+      memo: createInsuranceMemo(),
+    });
+    await vi.advanceTimersByTimeAsync(INSURANCE_LOOKUP_BUDGET_MS);
+    const { reply } = await load;
+    expect(reply.rows.map((r) => r.insurance?.status)).toEqual([
+      "on_file",
+      "unknown",
+      "on_file",
+    ]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("leaves no timer behind when every look-up answers", async () => {
+    vi.useFakeTimers();
+    const db = fakeSupabase({ patients: [patient(1)] });
+    await loadAppointments(db.client, DAY, NOW, {
+      fetchDay: day([insurance("s1", "pb-1", "09:00")]),
+      fetchRecord: async () => withPolicy,
+      memo: createInsuranceMemo(),
+    });
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("writes nothing", async () => {
+    const db = fakeSupabase({
+      patients: [patient(1)],
+      day_schedule_cache: [],
+      staff_audit_log: [],
+    });
+    await loadAppointments(db.client, DAY, NOW, {
+      fetchDay: day([insurance("s1", "pb-1", "09:00")]),
+      fetchRecord: async () => withPolicy,
+      memo: createInsuranceMemo(),
+    });
+    expect(db.tables.day_schedule_cache).toEqual([]);
+    expect(db.tables.staff_audit_log).toEqual([]);
+    expect(db.tables.patients).toEqual([patient(1)]);
+    expect(db.queries.every((q) => q.kind === "select")).toBe(true);
+  });
+
+  it("logs no patient data", async () => {
+    const db = fakeSupabase({ patients: [patient(1)] });
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    await loadAppointments(db.client, DAY, NOW, {
+      fetchDay: day([insurance("s1", "pb-1", "09:00")]),
+      fetchRecord: async () => {
+        throw new Error("secret pb-1 First1");
+      },
+      memo: createInsuranceMemo(),
+    });
+    expect(spy).toHaveBeenCalled();
+    for (const call of spy.mock.calls) {
+      expect(call).toHaveLength(1);
+      expect([
+        "PB appointments fetch failed",
+        "PB insurance lookup failed",
+      ]).toContain(call[0]);
+    }
+  });
+});
