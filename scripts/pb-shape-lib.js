@@ -94,6 +94,58 @@ function policyHasPayerName(policy) {
   );
 }
 
+// What a list of client records says about insurance, in fixed words and
+// counts. The design expects it at record.profile.healthInsuranceProfile
+// (policies and payer names are counted there); the record's top level is
+// a second probe, in case it sits there instead.
+function insuranceLines(recs) {
+  const probe = (get) => {
+    const c = { absent: 0, null: 0, present: 0 };
+    const kinds = new Set();
+    for (const rec of recs) {
+      const v = get(rec);
+      if (v === undefined) c.absent++;
+      else if (v === null) c.null++;
+      else {
+        c.present++;
+        kinds.add(typeName(v));
+      }
+    }
+    return { c, kinds };
+  };
+  const inProfile = (rec) =>
+    isObject(rec) && isObject(rec.profile)
+      ? rec.profile.healthInsuranceProfile
+      : undefined;
+  const atTop = (rec) =>
+    isObject(rec) ? rec.healthInsuranceProfile : undefined;
+  const counts = (label, { c }) =>
+    `  ${label}: absent ${c.absent} | null ${c.null} | present ${c.present}`;
+
+  const prof = probe(inProfile);
+  const top = probe(atTop);
+  const policyCounts = { none: 0, one: 0, several: 0 };
+  let policies = 0;
+  let withPayer = 0;
+  for (const rec of recs) {
+    const list = policiesOf(inProfile(rec));
+    if (list.length === 0) policyCounts.none++;
+    else if (list.length === 1) policyCounts.one++;
+    else policyCounts.several++;
+    for (const p of list) {
+      policies++;
+      if (policyHasPayerName(p)) withPayer++;
+    }
+  }
+  return [
+    counts("profile.healthInsuranceProfile", prof),
+    `  profile.healthInsuranceProfile type when present: ${prof.kinds.size ? [...prof.kinds].sort().join(", ") : "-"}`,
+    counts("healthInsuranceProfile at the record's top level", top),
+    `  policies: none ${policyCounts.none} | one ${policyCounts.one} | several ${policyCounts.several}`,
+    `  policy has payer name: ${withPayer}/${policies}`,
+  ];
+}
+
 function summarizeRecords(records) {
   const lines = [];
   const list = Array.isArray(records) ? records : [];
@@ -104,42 +156,7 @@ function summarizeRecords(records) {
   lines.push("", `client records fetched on their own: ${list.length}`);
   lines.push(`  could not be fetched ${failed}`);
   if (fetched.length === 0) return lines;
-
-  let absent = 0;
-  let isNull = 0;
-  let present = 0;
-  const kinds = new Set();
-  const policyCounts = { none: 0, one: 0, several: 0 };
-  let policies = 0;
-  let withPayer = 0;
-  for (const rec of fetched) {
-    const profile = isObject(rec) ? rec.healthInsuranceProfile : undefined;
-    if (profile === undefined) absent++;
-    else if (profile === null) isNull++;
-    else {
-      present++;
-      kinds.add(typeName(profile));
-    }
-    const list = policiesOf(profile);
-    if (list.length === 0) policyCounts.none++;
-    else if (list.length === 1) policyCounts.one++;
-    else policyCounts.several++;
-    for (const p of list) {
-      policies++;
-      if (policyHasPayerName(p)) withPayer++;
-    }
-  }
-  lines.push(
-    `  healthInsuranceProfile: key absent ${absent} | null ${isNull} | present ${present}`
-  );
-  lines.push(
-    `  healthInsuranceProfile type when present: ${kinds.size ? [...kinds].sort().join(", ") : "-"}`
-  );
-  lines.push(
-    `  policies: none ${policyCounts.none} | one ${policyCounts.one} | several ${policyCounts.several}`
-  );
-  lines.push(`  policy has payer name: ${withPayer}/${policies}`);
-  return lines;
+  return [...lines, ...insuranceLines(fetched)];
 }
 
 function summarizeShape({ sessions, singleSession, records }) {
@@ -196,15 +213,12 @@ function summarizeShape({ sessions, singleSession, records }) {
     `notes containing "<": ${live.filter((s) => typeof s.notes === "string" && s.notes.includes("<")).length}`
   );
 
-  const embedded = live.filter(
-    (s) =>
-      isObject(s.clientRecord) &&
-      s.clientRecord.healthInsuranceProfile !== undefined
-  ).length;
+  const embedded = live.map((s) => s.clientRecord).filter((r) => isObject(r));
   lines.push(
     "",
-    `client record inside a session: healthInsuranceProfile key ${embedded}/${live.length}`
+    `client record inside a session: ${embedded.length} of ${live.length} sessions`
   );
+  if (embedded.length > 0) lines.push(...insuranceLines(embedded));
 
   lines.push("");
   if (singleSession === null || singleSession === undefined) {

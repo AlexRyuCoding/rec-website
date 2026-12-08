@@ -17,10 +17,12 @@ const { summarizeShape, COPAY_PATTERN, isInsuranceServiceName } = lib;
 
 const SENTINEL_RECORD = {
   name: "SENTINEL-NAME",
-  healthInsuranceProfile: {
-    policies: [
-      { payer: { name: "SENTINEL-PAYER" }, memberId: "SENTINEL-MEMBER" },
-    ],
+  profile: {
+    healthInsuranceProfile: {
+      policies: [
+        { payer: { name: "SENTINEL-PAYER" }, memberId: "SENTINEL-MEMBER" },
+      ],
+    },
   },
 };
 
@@ -57,8 +59,15 @@ const sessions: Record<string, unknown>[] = [
 
 const records = [
   { ok: true, record: SENTINEL_RECORD },
-  { ok: true, record: { name: "SENTINEL-NAME", healthInsuranceProfile: null } },
-  { ok: true, record: { name: "SENTINEL-NAME" } },
+  {
+    ok: true,
+    record: {
+      name: "SENTINEL-NAME",
+      profile: { healthInsuranceProfile: null },
+    },
+  },
+  // Only at the top level, where the design does not expect it.
+  { ok: true, record: { name: "SENTINEL-NAME", healthInsuranceProfile: {} } },
   { ok: false, record: null },
 ];
 
@@ -136,13 +145,38 @@ describe("summarizeShape", () => {
 
   it("says whether the client record inside a session carries insurance", () => {
     const out = text({ sessions, singleSession: null, records: [] });
-    expect(out).toContain("healthInsuranceProfile key 1/3");
+    expect(out).toContain("client record inside a session: 2 of 3 sessions");
+    expect(out).toContain(
+      "  profile.healthInsuranceProfile: absent 1 | null 0 | present 1"
+    );
+    expect(out).toContain(
+      "  healthInsuranceProfile at the record's top level: absent 2 | null 0 | present 0"
+    );
+    expect(out).toContain("  policies: none 1 | one 1 | several 0");
+    expect(out).toContain("  policy has payer name: 1/1");
+    // A null profile is not "present".
+    const nullProfile = text({
+      sessions: [
+        { clientRecord: { profile: { healthInsuranceProfile: null } } },
+      ],
+      singleSession: null,
+      records: [],
+    });
+    expect(nullProfile).toContain(
+      "  profile.healthInsuranceProfile: absent 0 | null 1 | present 0"
+    );
   });
 
   it("counts fetched records", () => {
     const out = text({ sessions, singleSession: null, records });
-    expect(out).toContain("key absent 1 | null 1 | present 1");
+    expect(out).toContain(
+      "  profile.healthInsuranceProfile: absent 1 | null 1 | present 1"
+    );
+    expect(out).toContain(
+      "  healthInsuranceProfile at the record's top level: absent 2 | null 0 | present 1"
+    );
     expect(out).toContain("policies: none 2 | one 1 | several 0");
+    expect(out).toContain("could not be fetched 1");
     expect(out).toContain("policy has payer name: 1/1");
     expect(out).toContain("could not be fetched 1");
   });
@@ -194,6 +228,7 @@ describe("summarizeShape", () => {
           ok: true,
           record: {
             "SENTINEL-KEY": 1,
+            profile: { healthInsuranceProfile: { "SENTINEL-KEY": [] } },
             healthInsuranceProfile: { "SENTINEL-KEY": [] },
           },
         },
