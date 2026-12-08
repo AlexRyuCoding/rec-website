@@ -1,5 +1,5 @@
 // The rules behind scripts/pb-brief-shape.js: turn Practice Better's
-// replies about tasks, form requests and today's sessions into lines that
+// replies about tasks, form requests and the day's sessions into lines that
 // describe their SHAPE and nothing else.
 //
 // The replies hold patients' names, task notes, form names, amounts and
@@ -230,7 +230,7 @@ const hasReceipt = (check) =>
 function sessionLines(sessions, sessionsCheck) {
   if (isObject(sessionsCheck) && sessionsCheck.ok !== true) {
     return [
-      `sessions today: failed (${failureWords(sessionsCheck.failure)})`,
+      `sessions that day: failed (${failureWords(sessionsCheck.failure)})`,
       "  G4 and the Initial Visit form checks could not be made",
     ];
   }
@@ -267,7 +267,7 @@ function sessionLines(sessions, sessionsCheck) {
     }
   }
   return [
-    `sessions today: ${live.length}`,
+    `sessions that day: ${live.length}`,
     `  with internal notes: ${withNotes}/${live.length}`,
     `  notes containing the word "visit": ${withWord}/${live.length}`,
     `  notes where the rule reads a visit count: ${readCount}/${live.length}`,
@@ -281,9 +281,14 @@ function summarizeBriefShape({
   sessionsCheck,
   formChecks,
   receiptChecks,
+  day,
 }) {
   const lines = [
     "Practice Better Daily Brief shape check — counts only, no values",
+    // The day is the owner's own input, shown only in its checked form.
+    ...(typeof day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(day)
+      ? [`Day checked: ${day}`]
+      : []),
     "",
     "G1  tasks (open ones)",
   ];
@@ -299,7 +304,7 @@ function summarizeBriefShape({
     ...formLines("Herbal", receipts),
     `herbal patients with a completed receipt request: ${receipts.filter(hasReceipt).length}/${receipts.length}`,
     "",
-    "G4  today's sessions",
+    "G4  that day's sessions",
     ...sessionLines(sessions, sessionsCheck)
   );
   return lines;

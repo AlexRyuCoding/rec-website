@@ -1,8 +1,10 @@
 // A one-time look at what Practice Better sends for tasks, form requests
 // and the day's appointment notes, before the dashboard's Daily Brief tab
 // is built on them.
-//   node scripts/pb-brief-shape.js
-// It looks at the clinic's today (America/Los_Angeles). Read-only.
+//   node scripts/pb-brief-shape.js [YYYY-MM-DD]
+// Without a day it looks at the clinic's today (America/Los_Angeles); with
+// one, at that day's sessions (tasks and forms do not depend on the day).
+// Read-only.
 //
 // It prints the SHAPE of the replies — counts and type names — and never a
 // value: the replies hold patients' names, task notes, form names, amounts
@@ -56,7 +58,13 @@ async function ask(step, path, params, auth) {
 
 async function main() {
   requireCredentials();
-  const day = new Date().toLocaleDateString("en-CA", { timeZone: CLINIC_TZ });
+  const arg = process.argv[2];
+  if (arg !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(arg)) {
+    console.error("The day must be written YYYY-MM-DD.");
+    process.exit(1);
+  }
+  const day =
+    arg ?? new Date().toLocaleDateString("en-CA", { timeZone: CLINIC_TZ });
   const { gte, lte } = dayBounds(day);
   const auth = await signIn();
 
@@ -101,6 +109,7 @@ async function main() {
     sessionsCheck: { ok: sessionsReply.ok, failure: sessionsReply.failure },
     formChecks,
     receiptChecks,
+    day,
   })) {
     console.log(line);
   }

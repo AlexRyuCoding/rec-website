@@ -9,6 +9,7 @@ const lib = require("./pb-brief-shape-lib.js") as {
     sessionsCheck?: unknown;
     formChecks: unknown[];
     receiptChecks: unknown[];
+    day?: unknown;
   }) => string[];
   herbalPatientIds: (taskLists: unknown[]) => string[];
   initialVisitPatientIds: (sessions: unknown[]) => string[];
@@ -214,7 +215,7 @@ describe("summarizeBriefShape", () => {
 
   it("G4: visit counts in today's notes", () => {
     const text = out();
-    expect(text).toContain("sessions today: 4");
+    expect(text).toContain("sessions that day: 4");
     expect(text).toContain("  with internal notes: 3/4");
     expect(text).toContain('  notes containing the word "visit": 3/4');
     expect(text).toContain("  notes where the rule reads a visit count: 2/4");
@@ -228,23 +229,25 @@ describe("summarizeBriefShape", () => {
       sessionsCheck: { ok: false, failure: `HTTP 502 ${S}` },
     };
     const text = out(i);
-    expect(text).toContain("sessions today: failed (HTTP 502)");
+    expect(text).toContain("sessions that day: failed (HTTP 502)");
     expect(text).toContain(
       "G4 and the Initial Visit form checks could not be made"
     );
-    expect(text).not.toContain("sessions today: 0");
+    expect(text).not.toContain("sessions that day: 0");
     expect(text).not.toMatch(/SENTINEL/);
     expect(out({ ...input(), sessionsCheck: { ok: true } })).toContain(
-      "sessions today: 4"
+      "sessions that day: 4"
     );
   });
 
   it("never echoes a failure that is not an HTTP status", () => {
     const f = (failure: string) =>
       out({ ...input(), sessionsCheck: { ok: false, failure } });
-    expect(f("no response")).toContain("sessions today: failed (no response)");
+    expect(f("no response")).toContain(
+      "sessions that day: failed (no response)"
+    );
     const odd = f(`${S} secret body`);
-    expect(odd).toContain("sessions today: failed (no response)");
+    expect(odd).toContain("sessions that day: failed (no response)");
     expect(odd).not.toMatch(/SENTINEL|secret/);
     const forms = {
       ...input(),
@@ -266,6 +269,18 @@ describe("summarizeBriefShape", () => {
     expect(out({ ...input(), formChecks: [ofPatient(`${S}-B`)] })).toContain(
       "  for the patient asked: 0 of 2"
     );
+  });
+
+  it("says which day was checked, and only when it is a real YYYY-MM-DD", () => {
+    const text = out({ ...input(), day: "2026-12-07" } as Input);
+    expect(text).toContain("Day checked: 2026-12-07");
+    expect(text).toContain("G4  that day's sessions");
+    expect(text).not.toMatch(/SENTINEL/);
+    for (const bad of [`${S}`, "2026-12-07 SENTINEL", 5, null]) {
+      expect(out({ ...input(), day: bad } as Input)).not.toContain(
+        "Day checked"
+      );
+    }
   });
 
   it("survives junk", () => {
