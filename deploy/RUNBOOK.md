@@ -890,6 +890,33 @@ and is not fixed that day, go back.
 - Trying the switch again another day: make the copy job again (1.7.3)
   and store `source-database-url` again (Part 3, step 2).
 
+### Checking what Practice Better sends for appointments
+
+The dashboard's Appointments list is built on fields of Practice Better's
+appointment data that nobody has yet seen in a real reply. This looks at
+one real day first. In a terminal window (after "Every time you open a
+terminal"):
+
+```sh
+PB_CLIENT_ID="$(gcloud secrets versions access latest --secret=pb-client-id)" \
+PB_CLIENT_SECRET="$(gcloud secrets versions access latest --secret=pb-client-secret)" \
+  node scripts/pb-appointments-shape.js
+```
+
+To look at a past day instead, add the day, written year-month-day. A
+past day works, so there is no need to wait for a clinic day with an
+insurance appointment:
+
+```sh
+PB_CLIENT_ID="$(gcloud secrets versions access latest --secret=pb-client-id)" \
+PB_CLIENT_SECRET="$(gcloud secrets versions access latest --secret=pb-client-secret)" \
+  node scripts/pb-appointments-shape.js 2026-12-04
+```
+
+Bring your copy of the repository up to date first (`git pull`), so the
+script is there. It prints counts and type names only, so its output may
+be copied to Claude. Pick a day with at least one insurance appointment.
+
 ## Part 5 — Clean up, after two normal clinic days
 
 1. You confirm two clinic days ran without a hosting problem.

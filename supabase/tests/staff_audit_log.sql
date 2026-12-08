@@ -1,4 +1,4 @@
--- Tests for public.staff_audit_log (migrations 0015, 0016, 0019, 0022). Run with: npm run test:db
+-- Tests for public.staff_audit_log (migrations 0015, 0016, 0019, 0022, 0023). Run with: npm run test:db
 -- One transaction, rolled back.
 
 begin;
@@ -103,9 +103,10 @@ begin
   assert n = 1, format('one refused row in the last hour: got %s', n);
 end $$;
 
--- 0022 can be run again with rows of every action already in the table
--- (rac-migrate never does, the Supabase SQL editor might).
-\i supabase/migrations/0022_audit_signins.sql
+-- The latest constraint can be run again with rows of every action already
+-- in the table (rac-migrate never does, the Supabase SQL editor might).
+-- (0022 is not run again: it would put its twelve actions back.)
+\i supabase/migrations/0023_audit_appointments_view.sql
 do $$
 declare n int; ok boolean := false;
 begin
@@ -143,6 +144,16 @@ do $$
 begin
   assert (select count(*) from public.staff_audit_log) = 13, 'rows untouched by the other role';
   assert not exists (select 1 from public.staff_audit_log where staff_email = 'changed'), 'rows unchanged';
+end $$;
+
+-- 0023: the Appointments list's view is a known action too.
+insert into public.staff_audit_log (staff_email, action, detail)
+values ('desk@example.com', 'appointments_view', '2026-12-07');
+do $$
+begin
+  assert (select count(*) from public.staff_audit_log where action = 'appointments_view') = 1,
+    'one appointments_view row';
+  delete from public.staff_audit_log where action = 'appointments_view';
 end $$;
 
 rollback;
