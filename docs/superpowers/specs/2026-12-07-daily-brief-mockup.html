@@ -1,0 +1,621 @@
+<!doctype html>
+<html lang="en" data-staff-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Daily Brief — mockup</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* A mockup of Dashboard → Daily Brief. Every patient, note and number on
+   it is made up. Colours and ledges are copied from
+   src/app/admin/staff-theme.css; nothing here is the real page. */
+html[data-staff-theme="dark"] {
+  color-scheme: dark;
+  --ui-page: #101619; --ui-panel: #1a2125; --ui-panel-2: #232c31;
+  --ui-well: #131a1d; --ui-btn: #2a343a; --ui-line: #2b363b;
+  --ui-line-strong: #3d4a51; --ui-text: #e4e7e6; --ui-text-2: #aab5b7;
+  --ui-text-3: #93a1a4; --ui-accent-fill: #1f8376;
+  --ui-accent-fill-hover: #1a7368; --ui-accent-text: #56c7b6;
+  --ui-on-accent: #ffffff; --ui-tab-accent: #e0895a; --ui-error: #ff7b72;
+  --ui-caution: #f2c261;
+  --ui-st-waiting: #f2c261; --ui-st-waiting-bg: #38382d;
+  --ui-st-called: #7fbaf3; --ui-st-called-bg: #293844;
+  --ui-st-open: #f59a7a;
+  --ui-st-doctor: #5fd0b8; --ui-st-doctor-bg: #243a3a;
+  --ui-st-in-use: #a3d977; --ui-st-in-use-bg: #2c3a2a;
+  --ui-st-next: #bcaaf7; --ui-st-next-bg: #343747;
+  --ui-st-complete: #f49ac1; --ui-st-complete-bg: #40293a;
+  --ui-lift-1: inset 0 1px 0 #3b484f, 0 2px 0 #05080a;
+  --ui-lift-2: inset 0 1px 0 #283237, 0 3px 0 rgba(0, 0, 0, 0.72);
+  --ui-lift-accent: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 2px 0 #0b3a33;
+  --ui-sunk: inset 0 2px 0 #0a0f11;
+  --ui-scrim: rgba(8, 12, 14, 0.18);
+  --photo: url("../../../public/staff-bg-dark.jpg");
+}
+html[data-staff-theme="light"] {
+  color-scheme: light;
+  --ui-page: #e6eae9; --ui-panel: #ffffff; --ui-panel-2: #f4f6f5;
+  --ui-well: #f1f4f3; --ui-btn: #ffffff; --ui-line: #dde3e1;
+  --ui-line-strong: #c3cdca; --ui-text: #1b2529; --ui-text-2: #4c5a5f;
+  --ui-text-3: #5a686e; --ui-accent-fill: #1c7a6e;
+  --ui-accent-fill-hover: #17695f; --ui-accent-text: #17695f;
+  --ui-on-accent: #ffffff; --ui-tab-accent: #3b7a52; --ui-error: #c22f2f;
+  --ui-caution: #7d5200;
+  --ui-st-waiting: #7d5200; --ui-st-waiting-bg: #faf0d6;
+  --ui-st-called: #145c9f; --ui-st-called-bg: #e3ebf3;
+  --ui-st-open: #ad3817;
+  --ui-st-doctor: #0e675b; --ui-st-doctor-bg: #e0ebea;
+  --ui-st-in-use: #33691e; --ui-st-in-use-bg: #e6f0dc;
+  --ui-st-next: #5438c0; --ui-st-next-bg: #eae7f7;
+  --ui-st-complete: #a02463; --ui-st-complete-bg: #f7e3ee;
+  --ui-lift-1: inset 0 1px 0 #ffffff, 0 2px 0 #a9b6b2;
+  --ui-lift-2: 0 3px 0 rgba(16, 28, 24, 0.32);
+  --ui-lift-accent: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 2px 0 #0f4b42;
+  --ui-sunk: inset 0 2px 0 #dbe2df;
+  --ui-scrim: rgba(230, 234, 233, 0.18);
+  --photo: url("../../../public/staff-bg-light.jpg");
+}
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  font-family: "Inter Tight", system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 16px;
+  line-height: 1.45;
+  background: var(--ui-page);
+  color: var(--ui-text);
+  -webkit-font-smoothing: antialiased;
+}
+.backdrop {
+  position: fixed; inset: 0; z-index: 0; pointer-events: none;
+  background: var(--ui-page) var(--photo) center / cover;
+}
+.backdrop::after { content: ""; position: absolute; inset: 0; background: var(--ui-scrim); }
+h1, h2, h3, p { margin: 0; }
+button { font: inherit; color: inherit; cursor: pointer; }
+:focus-visible { outline: 2px solid var(--ui-accent-text); outline-offset: 2px; }
+
+/* The strip that says this is a mockup. Not part of the page. */
+.mock {
+  position: relative; z-index: 2;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px;
+  padding: 8px 24px; font-size: 13px;
+  background: #1b2529; color: #e4e7e6;
+}
+.mock b { font-weight: 600; }
+.mock .seg { margin-left: auto; }
+.mock .seg + .seg { margin-left: 0; }
+
+/* ---- Pieces of the staff look ---- */
+.panel {
+  min-width: 0; border: 1px solid var(--ui-line); border-radius: 12px;
+  background: var(--ui-panel); box-shadow: var(--ui-lift-2);
+}
+.btn {
+  position: relative; display: inline-flex; align-items: center; gap: 8px;
+  white-space: nowrap; border-radius: 8px; padding: 8px 14px; font-weight: 500;
+  border: 1px solid var(--ui-line-strong); background: var(--ui-btn);
+  box-shadow: var(--ui-lift-1);
+  transition: transform 100ms, box-shadow 100ms, border-color 100ms, background-color 100ms;
+}
+.btn:hover { border-color: var(--ui-text-3); }
+.btn:active { transform: translateY(2px); box-shadow: none; }
+.btn.sm { padding: 4px 12px; font-size: 14px; }
+.btn.primary {
+  border-color: var(--ui-accent-fill-hover); background: var(--ui-accent-fill);
+  color: var(--ui-on-accent); font-weight: 600; box-shadow: var(--ui-lift-accent);
+}
+.btn.primary:hover { background: var(--ui-accent-fill-hover); }
+.btn.quiet { border-color: transparent; background: transparent; box-shadow: none; color: var(--ui-text-2); }
+.btn.quiet:hover { background: var(--ui-panel-2); color: var(--ui-text); }
+.btn svg { width: 16px; height: 16px; }
+
+.seg {
+  display: inline-flex; gap: 2px; padding: 3px; border-radius: 9px;
+  border: 1px solid var(--ui-line-strong); background: var(--ui-well); box-shadow: var(--ui-sunk);
+}
+.seg button {
+  border: 1px solid transparent; background: transparent; border-radius: 6px;
+  padding: 3px 11px; font-size: 14px; font-weight: 500; color: var(--ui-text-2);
+}
+.seg button[aria-pressed="true"] {
+  border-color: var(--ui-line-strong); background: var(--ui-btn);
+  color: var(--ui-text); box-shadow: var(--ui-lift-1);
+}
+.mock .seg { border-color: #3d4a51; background: #101619; box-shadow: none; }
+.mock .seg button { color: #aab5b7; font-size: 13px; }
+.mock .seg button[aria-pressed="true"] { background: #2a343a; border-color: #3d4a51; color: #fff; box-shadow: none; }
+
+/* A status: a pill, flat, with a mark as well as a colour. */
+.pill {
+  display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+  border: 1px solid transparent; border-radius: 999px;
+  padding: 3px 10px 3px 8px; font-size: 13px; font-weight: 600;
+}
+.pill svg { width: 13px; height: 13px; flex: none; }
+.pill .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex: none; }
+.pill.warn { border-color: var(--ui-st-open); color: var(--ui-st-open); }
+.pill.soon { background: var(--ui-st-waiting-bg); color: var(--ui-st-waiting); }
+.pill.today { background: var(--ui-st-called-bg); color: var(--ui-st-called); }
+.pill.done { border-color: var(--ui-line); background: var(--ui-panel-2); color: var(--ui-text-2); }
+
+/* ---- The dashboard's frame ---- */
+header.frame {
+  position: relative; z-index: 1; border-bottom: 1px solid var(--ui-line);
+  background: var(--ui-panel); box-shadow: var(--ui-lift-2);
+}
+.wrap { max-width: 1280px; margin: 0 auto; padding: 0 24px; }
+.frame-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; padding: 14px 0 6px; }
+.frame-top h1 { font-size: 20px; font-weight: 600; letter-spacing: -0.01em; }
+.frame-top .right { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.frame-top .who { font-size: 13px; color: var(--ui-text-3); }
+.tabs { display: flex; gap: 6px; overflow-x: auto; padding: 6px 2px 14px; }
+.tabs span {
+  white-space: nowrap; border: 1px solid transparent; border-radius: 9px;
+  padding: 9px 16px 11px; font-weight: 500; color: var(--ui-text-2);
+}
+.tabs span.on {
+  color: var(--ui-text); border-color: var(--ui-line-strong); background: var(--ui-btn);
+  box-shadow: inset 0 -3px 0 var(--ui-tab-accent), var(--ui-lift-1);
+}
+
+main.wrap { position: relative; z-index: 1; padding-top: 20px; padding-bottom: 56px; display: flex; flex-direction: column; gap: 16px; }
+
+/* ---- The day line ---- */
+.dayline { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 12px 18px; }
+.dayline h2 { font-size: 26px; font-weight: 600; letter-spacing: -0.015em; }
+.dayline .updated { margin-left: auto; font-size: 13px; color: var(--ui-text-3); }
+
+/* ---- A section's own colour: a tinted square for its emoji and a
+   line along the panel's top edge. Identity, not status. ---- */
+.c-goal { --tint: var(--ui-st-complete-bg); --edge: var(--ui-st-complete); }
+.c-day { --tint: var(--ui-st-doctor-bg); --edge: var(--ui-st-doctor); }
+.c-new { --tint: var(--ui-st-called-bg); --edge: var(--ui-st-called); }
+.c-visits { --tint: var(--ui-st-waiting-bg); --edge: var(--ui-st-waiting); }
+.c-herbal { --tint: var(--ui-st-in-use-bg); --edge: var(--ui-st-in-use); }
+.c-ins { --tint: var(--ui-st-next-bg); --edge: var(--ui-st-next); }
+.chip {
+  display: inline-grid; place-items: center; flex: none;
+  width: 34px; height: 34px; border-radius: 9px; background: var(--tint);
+  font-size: 18px; line-height: 1;
+}
+.chip.sm { width: 28px; height: 28px; border-radius: 8px; font-size: 15px; }
+.section.edged { box-shadow: inset 0 3px 0 var(--edge), var(--ui-lift-2); }
+
+/* ---- Goals ---- */
+.goals { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.goal { display: flex; flex-direction: column; gap: 8px; padding: 16px 18px 14px; border-left: 1px solid var(--ui-line); min-width: 0; }
+.goal:first-child { border-left: 0; }
+.label { font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ui-text-3); }
+.goal .label b { color: var(--edge); font-weight: 700; }
+.goal .words { font-size: 19px; font-weight: 500; line-height: 1.35; letter-spacing: -0.005em; white-space: pre-line; flex: 1; }
+.goal .words.none { color: var(--ui-text-3); font-weight: 400; }
+.goal .foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 32px; }
+.goal .changed { font-size: 13px; color: var(--ui-text-3); }
+.goal textarea {
+  width: 100%; min-height: 92px; resize: vertical; font: inherit; font-size: 17px;
+  border: 1px solid var(--ui-line-strong); border-radius: 8px; padding: 8px 12px;
+  background: var(--ui-well); color: var(--ui-text); box-shadow: var(--ui-sunk);
+}
+.goal .actions { display: flex; gap: 8px; }
+
+/* ---- Today at a glance ---- */
+.glance { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.stat { padding: 16px 18px 15px; border-left: 1px solid var(--ui-line); min-width: 0; }
+.stat:first-child { border-left: 0; }
+.stat .numrow { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.stat .n { font-size: 40px; font-weight: 600; line-height: 1; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.stat .n.zero { color: var(--ui-text-3); font-weight: 500; }
+.stat .what { margin-top: 8px; font-size: 16px; font-weight: 600; }
+.stat .more { margin-top: 3px; font-size: 14px; color: var(--ui-text-2); }
+.stat .more div + div { margin-top: 1px; }
+.stat a { color: var(--ui-accent-text); text-underline-offset: 3px; }
+
+/* ---- Sections ---- */
+.cols { display: grid; gap: 16px; align-items: start; grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); }
+.stack { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.section > .head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 13px 18px 11px; border-bottom: 1px solid var(--ui-line); }
+.section > .head .sum { flex: 1; min-width: 0; padding-top: 2px; }
+.section h3 { font-size: 18px; font-weight: 600; letter-spacing: -0.01em; }
+.section .sum { font-size: 14px; color: var(--ui-text-2); }
+.empty { padding: 22px 18px; color: var(--ui-text-2); }
+.failed { padding: 18px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; color: var(--ui-error); }
+.failed .btn { color: var(--ui-text); }
+.explain { padding: 10px 18px 12px; font-size: 13px; color: var(--ui-text-3); border-top: 1px solid var(--ui-line); background: var(--ui-panel-2); border-radius: 0 0 11px 11px; }
+
+.row { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 4px 14px; padding: 14px 18px; border-top: 1px solid var(--ui-line); }
+.row:first-of-type { border-top: 0; }
+.row .time { font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; padding-top: 1px; }
+.row .time small { display: block; font-size: 13px; font-weight: 400; color: var(--ui-text-3); }
+.row .top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.row .name { font-size: 17px; font-weight: 600; letter-spacing: -0.005em; }
+.row .sub { margin-top: 2px; font-size: 14px; color: var(--ui-text-2); }
+.row .detail { margin-top: 8px; font-size: 15px; }
+.row .detail .k { color: var(--ui-text-3); }
+.row ul { margin: 4px 0 0; padding-left: 18px; }
+.note {
+  margin-top: 8px; padding: 8px 12px; border-left: 3px solid var(--ui-line-strong);
+  background: var(--ui-panel-2); border-radius: 0 6px 6px 0;
+  font-size: 15px; white-space: pre-line; color: var(--ui-text);
+}
+.note .k { display: block; margin-bottom: 2px; font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ui-text-3); }
+.due { font-size: 15px; font-weight: 600; line-height: 1.25; padding-top: 2px; }
+.due small { display: block; font-size: 13px; font-weight: 400; color: var(--ui-text-3); }
+.due.late { color: var(--ui-st-open); }
+.due.now { color: var(--ui-st-called); }
+
+.order { display: grid; grid-template-columns: 112px minmax(0, 1fr) auto; gap: 0 14px; align-items: center; padding: 12px 18px; border-top: 1px solid var(--ui-line); }
+.order:first-of-type { border-top: 0; }
+.order .due { padding-top: 0; }
+.order .top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.order .name { font-size: 17px; font-weight: 600; letter-spacing: -0.005em; }
+/* Closed, the details take no room and cannot be seen, clicked or tabbed
+   to; opening is the row growing to the note's own height (0fr → 1fr),
+   so nothing has to be measured. The real page uses AutoHeight.tsx. */
+.order .fold {
+  grid-column: 2 / -1; display: grid; grid-template-rows: 0fr;
+  opacity: 0; visibility: hidden;
+  transition:
+    grid-template-rows 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 200ms ease,
+    visibility 0s linear 260ms;
+}
+.order .fold[data-open] { grid-template-rows: 1fr; opacity: 1; visibility: visible; transition-delay: 0s; }
+.order .fold > div { overflow: hidden; min-height: 0; }
+.order .fold .note { margin: 8px 0 2px; }
+.more-btn svg { transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1); }
+.more-btn[aria-expanded="true"] svg { transform: rotate(180deg); }
+
+/* Motion, as on the rest of the dashboard: short, and after the fact.
+   The tab's content rises in once when it opens; a refresh moves nothing;
+   numbers never count up. */
+@keyframes ui-rise { from { opacity: 0; transform: translateY(6px); } }
+@keyframes ui-settle { from { opacity: 0.3; } }
+@keyframes ui-fade { from { opacity: 0; } }
+@keyframes ui-spin { to { transform: rotate(360deg); } }
+.ui-enter { animation: ui-rise 220ms cubic-bezier(0.22, 1, 0.36, 1); }
+.ui-settle { animation: ui-settle 260ms ease-out; }
+.ui-fade-in { animation: ui-fade 160ms ease-out; }
+.spinning svg { animation: ui-spin 700ms cubic-bezier(0.45, 0, 0.2, 1); }
+.pill, .due { transition: color 300ms ease, background-color 300ms ease, border-color 300ms ease; }
+html.staff-theming, html.staff-theming * {
+  transition: background-color 280ms ease, color 280ms ease, border-color 280ms ease, box-shadow 280ms ease !important;
+}
+/* Less motion asked for: fades stay, sliding and resizing go. */
+@media (prefers-reduced-motion: reduce) {
+  .ui-enter { animation: ui-fade 160ms ease-out; }
+  .order .fold { transition: opacity 160ms ease; }
+  .more-btn svg, .spinning svg { transition: none; animation: none; }
+  .btn:active { transform: none; }
+}
+
+@media (max-width: 1099px) {
+  .cols { grid-template-columns: minmax(0, 1fr); }
+  .glance { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .stat { border-left: 0; border-top: 1px solid var(--ui-line); }
+  .stat:nth-child(-n + 2) { border-top: 0; }
+  .stat:nth-child(even) { border-left: 1px solid var(--ui-line); }
+}
+@media (max-width: 760px) {
+  .goals { grid-template-columns: minmax(0, 1fr); }
+  .goal { border-left: 0; border-top: 1px solid var(--ui-line); }
+  .goal:first-child { border-top: 0; }
+  .order { grid-template-columns: minmax(0, 1fr) auto; }
+  .order .due { grid-column: 1 / -1; }
+  .order .fold { grid-column: 1 / -1; }
+  .wrap { padding: 0 16px; }
+  .row { grid-template-columns: minmax(0, 1fr); }
+}
+</style>
+</head>
+<body>
+<div class="backdrop"></div>
+
+<div class="mock">
+  <span><b>Mockup</b> · every patient, note and number here is made up</span>
+  <span class="seg" id="scenario" role="group" aria-label="What the mockup shows">
+    <button aria-pressed="true" data-v="busy">A full day</button>
+    <button aria-pressed="false" data-v="quiet">A quiet day, one part not loading</button>
+  </span>
+  <span class="seg" id="theme" role="group" aria-label="Look">
+    <button aria-pressed="true" data-v="light">Light</button>
+    <button aria-pressed="false" data-v="dark">Dark</button>
+  </span>
+</div>
+
+<header class="frame">
+  <div class="wrap">
+    <div class="frame-top">
+      <h1>Office Dashboard</h1>
+      <div class="right">
+        <span class="who">admin@example.com</span>
+        <span class="btn">Rooms board</span>
+        <span class="btn quiet">Sign out</span>
+      </div>
+    </div>
+    <div class="tabs">
+      <span class="on">Daily Brief</span><span>Check-ins</span><span>Appointments</span><span>Patients</span><span>Setup</span><span>Log</span>
+    </div>
+  </div>
+</header>
+
+<main class="wrap" id="page"></main>
+
+<script>
+const ICON = {
+  alert: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>',
+  check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>',
+  refresh: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>',
+  down: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>',
+  pencil: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.17 6.81a1 1 0 0 0-3.99-3.99L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5z"/><path d="m15 5 4 4"/></svg>',
+};
+const pill = (kind, text) =>
+  `<span class="pill ${kind}">${
+    kind === "warn" ? ICON.alert : kind === "done" ? ICON.check : '<span class="dot"></span>'
+  }${text}</span>`;
+
+const DAYS = {
+  busy: {
+    goals: [
+      ["This month", "Every new patient leaves with their next two visits booked.", "Changed Tue, Dec 1"],
+      ["This week", "Call everyone on the recall list by Friday.", "Changed today, 7:31 am"],
+      ["Today", "Start on time: rooms set up by 8:20.\nAsk each herbal patient how the last batch went.", "Changed today, 7:33 am"],
+    ],
+    stats: [
+      [18, "Appointments", "c-day", "📅", ["8:30 am to 5:15 pm", "Dr. Ryu 11 · Dr. Park 7", "2 cancelled, not counted"]],
+      [3, "New patients", "c-new", "👋", ["2 still need forms"]],
+      [2, "Approved visits running out", "c-visits", "⏳", ["1 on the last visit", "1 with one visit left"]],
+      [5, "Herbal orders open", "c-herbal", "🌿", ["1 overdue · 1 due today", "2 owe a balance"]],
+      [1, "Without insurance on file", "c-ins", "🏥", ['<a href="#">See it in Appointments</a>']],
+    ],
+    newPatients: {
+      sum: "3 today · 2 still need forms",
+      rows: [
+        ["9:00 am", "Maria Santos", "Insurance 🟢🏥 Initial Visit · Dr. Ryu", pill("warn", "Forms missing"),
+          '<span class="k">Sent, not filled in:</span><ul><li>Initial Intake - Health Status Form</li><li>Arbitration Agreement And Acupuncture Informed Consent</li></ul>'],
+        ["10:30 am", "James Okafor", "Initial Visit · Dr. Park", pill("done", "Forms complete"), ""],
+        ["2:15 pm", "Linda Cho", "Worker's Compensation 👷⚠️ Initial Visit · Dr. Ryu", pill("warn", "No forms sent"),
+          '<span class="k">Nothing has been sent to this patient yet.</span>'],
+      ],
+    },
+    visits: {
+      sum: "1 on the last visit · 1 with one visit left",
+      rows: [
+        ["10:15 am", "Robert Hale", "Worker's Compensation 👷⚠️ Follow Up Visit · Dr. Ryu", pill("warn", "Last approved visit · 12 of 12"),
+          "Dr. Ryu | WC One Call $0 | Visit 12/12"],
+        ["2:00 pm", "Priya Nair", "Insurance 🏥 Follow Up Visit · Dr. Park", pill("soon", "One visit left · 4 of 5"),
+          "COPAY $10, Visit 4/5\nExpires 12/31/26"],
+      ],
+    },
+    herbal: {
+      sum: "5 open · 1 overdue · 1 due today · 2 owe",
+      rows: [
+        ['<div class="due late">Overdue<small>was due Fri, Dec 4</small></div>', "Tom Becker", pill("soon", "Owes $120"),
+          "Date Ordered: MON 11/30/26\nFull Med - Powder\nPaid: $120 on MON 11/30/26\nBalance: $120\nDue: FRI 12/04/26"],
+        ['<div class="due now">Due today<small>Mon, Dec 7</small></div>', "Grace Liu", pill("done", "Receipt signed"),
+          "Date Ordered: WED 12/02/26\nHalf Med - Liquid\nPaid: $300 on WED 12/02/26\nBalance: $0\nDue: MON 12/07/26"],
+        ['<div class="due">Wed, Dec 9<small>in 2 days</small></div>', "Daniel Reyes", pill("soon", "Owes $175"),
+          "Date Ordered: FRI 12/04/26\nFull Med - Liquid\nPaid: $175 on FRI 12/04/26\nBalance: $175\nDue: WED 12/09/26"],
+        ['<div class="due">Sat, Dec 12<small>in 5 days</small></div>', "Helen Park", "",
+          "Date Ordered: SUN 12/06/26\nFull Med - Powder\nPaid: $240 on SUN 12/06/26\nBalance: $0\nDue: SAT 12/12/26"],
+        ['<div class="due">No due date<small>none found in the note</small></div>', "Samir Haddad", "",
+          "Date Ordered: SAT 12/05/26\nHalf Med - Powder\nPaid: $200\nBalance: $0"],
+      ],
+    },
+  },
+  quiet: {
+    goals: [
+      ["This month", "Every new patient leaves with their next two visits booked.", "Changed Tue, Dec 1"],
+      ["This week", "Call everyone on the recall list by Friday.", "Changed Mon, Nov 30 · last week"],
+      ["Today", "", ""],
+    ],
+    stats: [
+      [6, "Appointments", "c-day", "📅", ["9:00 am to 12:45 pm", "Dr. Ryu 6", "None cancelled"]],
+      [0, "New patients", "c-new", "👋", ["None today"]],
+      [0, "Approved visits running out", "c-visits", "⏳", ["None today"]],
+      ["—", "Herbal orders open", "c-herbal", "🌿", ["Could not be loaded"]],
+      [0, "Without insurance on file", "c-ins", "🏥", ["All on file"]],
+    ],
+    newPatients: { sum: "", rows: [], empty: "No new patients today." },
+    visits: { sum: "", rows: [], empty: "Nobody today is on their last approved visit or the one before it." },
+    herbal: { failed: true },
+  },
+};
+
+const person = ([time, name, sub, tag, detail], noteLabel) => `
+  <div class="row">
+    <div class="time">${time}</div>
+    <div>
+      <div class="top"><span class="name">${name}</span>${tag}</div>
+      <div class="sub">${sub}</div>
+      ${detail ? (noteLabel ? `<div class="note"><span class="k">${noteLabel}</span>${detail}</div>` : `<div class="detail">${detail}</div>`) : ""}
+    </div>
+  </div>`;
+
+const section = (colour, emoji, title, data, body, explain, action = "") => `
+  <section class="panel section edged ${colour}">
+    <div class="head"><span class="chip" aria-hidden="true">${emoji}</span><h3>${title}</h3><span class="sum">${data.sum || ""}</span>${data.failed || !data.rows.length ? "" : action}</div>
+    ${
+      data.failed
+        ? `<div class="failed"><span>${ICON.alert.replace("<svg", '<svg width="16" height="16" style="vertical-align:-2px"')} Practice Better could not be reached for this part. The rest of the brief is up to date.</span><button class="btn sm">Try again</button></div>`
+        : data.rows.length
+          ? body
+          : `<p class="empty">${data.empty}</p>`
+    }
+    ${explain && !data.failed ? `<p class="explain">${explain}</p>` : ""}
+  </section>`;
+
+function render(which, arrival = "ui-settle") {
+  const d = DAYS[which];
+  const page = document.getElementById("page");
+  // Opening the tab: the content rises in. Another day's content: it only
+  // fades up. (Set after the content is written, below.)
+  page.dataset.arrival = arrival;
+  page.innerHTML = `
+    <div class="panel dayline">
+      <h2>Monday, December 7</h2>
+      <span class="updated">Updated 7:42 am</span>
+      <button class="btn quiet" data-refresh>${ICON.refresh}Refresh</button>
+    </div>
+
+    <section class="panel section edged c-goal">
+      <div class="head"><span class="chip" aria-hidden="true">🎯</span><h3>Goals</h3><span class="sum">What we are working toward</span></div>
+      <div class="goals">
+      ${d.goals
+        .map(
+          ([label, words, changed], i) => `
+        <div class="goal" data-goal="${i}" data-name="${label.toLowerCase()}">
+          <span class="label"><b>Goal</b> · ${label}</span>
+          <p class="words ${words ? "" : "none"}">${words || `No goal written for ${label.toLowerCase()}.`}</p>
+          <div class="foot">
+            <span class="changed">${changed}</span>
+            <button class="btn sm" data-edit>${ICON.pencil}${words ? "Edit" : "Write one"}</button>
+          </div>
+        </div>`
+        )
+        .join("")}
+      </div>
+    </section>
+
+    <section class="panel section edged c-day">
+      <div class="head"><span class="chip" aria-hidden="true">📅</span><h3>Today at a glance</h3></div>
+      <div class="glance">
+      ${d.stats
+        .map(
+          ([n, what, colour, emoji, more]) => `
+        <div class="stat ${colour}">
+          <div class="numrow"><div class="n ${n === 0 || n === "—" ? "zero" : ""}">${n}</div><span class="chip sm" aria-hidden="true">${emoji}</span></div>
+          <div class="what">${what}</div>
+          <div class="more">${more.map((m) => `<div>${m}</div>`).join("")}</div>
+        </div>`
+        )
+        .join("")}
+      </div>
+    </section>
+
+    <div class="cols">
+      <div class="stack">
+        ${section(
+          "c-new", "👋", "New patients",
+          d.newPatients,
+          (d.newPatients.rows || []).map((r) => person(r)).join(""),
+          "Anyone whose appointment today is an Initial Visit."
+        )}
+        ${section(
+          "c-visits", "⏳", "Approved visits running out",
+          d.visits,
+          (d.visits.rows || []).map((r) => person(r, "Internal note")).join(""),
+          "Read from the “Visit 4/5” count in today’s internal notes. A note without a count is not listed."
+        )}
+      </div>
+      ${section(
+        "c-herbal", "🌿", "Herbal orders",
+        d.herbal,
+        (d.herbal.rows || [])
+          .map(
+            ([due, name, tag, note], i) => `
+          <div class="order">
+            ${due}
+            <div class="top"><span class="name">${name}</span>${tag}</div>
+            <button class="btn sm more-btn" aria-expanded="false" aria-controls="order-${i}">Details${ICON.down}</button>
+            <div class="fold" id="order-${i}"><div><div class="note"><span class="k">Task note</span>${note}</div></div></div>
+          </div>`
+          )
+          .join(""),
+        "Every open “Herbal Med” task in Practice Better, soonest due first. Tick the task there when the order is done and it leaves this list.",
+        '<button class="btn sm" data-all aria-pressed="false">Show all details</button>'
+      )}
+    </div>`;
+  for (const part of page.children) part.classList.add(arrival);
+}
+
+// Edit a goal: the words become a box to type in, with Save and Cancel.
+document.addEventListener("click", (e) => {
+  const edit = e.target.closest("[data-edit]");
+  if (edit) {
+    const goal = edit.closest(".goal");
+    const words = goal.querySelector(".words");
+    const before = words.classList.contains("none") ? "" : words.textContent;
+    const foot = goal.querySelector(".foot");
+    const keep = foot.innerHTML;
+    words.outerHTML = `<textarea class="ui-fade-in" aria-label="Goal">${before}</textarea>`;
+    foot.innerHTML = `<span class="changed">Everyone on the dashboard sees this.</span><span class="actions"><button class="btn sm" data-cancel>Cancel</button><button class="btn sm primary" data-save>Save</button></span>`;
+    const box = goal.querySelector("textarea");
+    box.focus();
+    box.setSelectionRange(box.value.length, box.value.length);
+    foot.onclick = (ev) => {
+      const save = ev.target.closest("[data-save]");
+      if (!save && !ev.target.closest("[data-cancel]")) return;
+      ev.stopPropagation();
+      const text = save ? box.value.trim() : before;
+      const label = goal.dataset.name;
+      box.outerHTML = `<p class="words ui-settle ${text ? "" : "none"}"></p>`;
+      goal.querySelector(".words").textContent = text || `No goal written for ${label}.`;
+      foot.innerHTML = keep;
+      if (save) foot.querySelector(".changed").textContent = text ? "Changed just now" : "";
+      foot.querySelector("[data-edit]").lastChild.textContent = text ? "Edit" : "Write one";
+      foot.onclick = null;
+    };
+  }
+});
+
+// An order's details open under it; "Show all details" opens every one.
+document.addEventListener("click", (e) => {
+  const one = e.target.closest(".more-btn");
+  const all = e.target.closest("[data-all]");
+  if (!one && !all) return;
+  const set = (btn, open) => {
+    btn.setAttribute("aria-expanded", String(open));
+    document.getElementById(btn.getAttribute("aria-controls")).toggleAttribute("data-open", open);
+  };
+  const buttons = [...document.querySelectorAll(".more-btn")];
+  if (one) set(one, one.getAttribute("aria-expanded") !== "true");
+  else {
+    const open = all.getAttribute("aria-pressed") !== "true";
+    buttons.forEach((b) => set(b, open));
+  }
+  const allBtn = document.querySelector("[data-all]");
+  const everyOpen = buttons.every((b) => b.getAttribute("aria-expanded") === "true");
+  allBtn.setAttribute("aria-pressed", String(everyOpen));
+  allBtn.textContent = everyOpen ? "Hide all details" : "Show all details";
+});
+
+function segmented(id, onChange) {
+  const el = document.getElementById(id);
+  el.addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    el.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+    onChange(b.dataset.v);
+  });
+}
+// Refresh: the arrow turns once; the lists stay exactly where they are.
+document.addEventListener("click", (e) => {
+  const refresh = e.target.closest("[data-refresh]");
+  if (!refresh || refresh.classList.contains("spinning")) return;
+  refresh.classList.add("spinning");
+  setTimeout(() => {
+    refresh.classList.remove("spinning");
+    const updated = document.querySelector(".updated");
+    updated.textContent = "Updated just now";
+    updated.classList.remove("ui-fade-in");
+    void updated.offsetWidth;
+    updated.classList.add("ui-fade-in");
+  }, 700);
+});
+
+segmented("scenario", (v) => render(v));
+// The two looks cross-fade.
+segmented("theme", (v) => {
+  const root = document.documentElement;
+  root.classList.add("staff-theming");
+  root.setAttribute("data-staff-theme", v);
+  setTimeout(() => root.classList.remove("staff-theming"), 450);
+});
+render("busy", "ui-enter");
+</script>
+</body>
+</html>
