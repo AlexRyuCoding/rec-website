@@ -132,7 +132,7 @@ Record the answers (with the date) in PR B's description and in CLAUDE.md (Task 
 - **G1 — yes.** All three task lists answered. The Herbal Med tasks are the team's own tasks: `reminderType: consultant`, team-shared, 7 open, one page. The untyped list is mostly tasks assigned to clients (93 of its first 100, with more pages). So `fetchOpenTaskItems` sends `type=consultant`.
 - **G2 — as designed.** 7 of 7 Herbal Med tasks carry a client record id and a text note; a readable Due line in 6, an Ordered line in 6, a Balance line in 5; none has a due date of its own in Practice Better. The patterns stay as they are: a note that does not follow the format shows "No due date" or no "Owes" tag, as designed.
 - **G3 — as designed.** `completed` is a boolean and `form.name` is text everywhere; `records=` narrows the list (N of N for all five patients); `dateCompleted` is text when completed and absent when not; at most 22 requests for a patient (under the 100 a page). 2 of 5 herbal patients have a completed receipt.
-- **G4 — not answered.** The clinic had no sessions on the day of the run, and the script only looked at today. Task 2b gives the script a day to look at; the owner runs it for a clinic day before PR B is merged. The visit-count wording itself comes from the owner's own screenshots.
+- **G4 — as designed** (the owner's second run, for Monday 2026-12-07, after Task 2b gave the script a day): 29 sessions, internal notes on 20, the word "visit" in 18, a count read in 16 — 3 on the last visit, 2 with one left, 11 with more left, none over. Two notes hold "visit" without a count the rule reads; the owner was asked how they are worded. The three Initial Visit patients that day had every form completed.
 
 ---
 
