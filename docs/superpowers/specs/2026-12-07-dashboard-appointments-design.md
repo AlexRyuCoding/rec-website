@@ -256,7 +256,8 @@ What follows from it:
   patients, so a surprise shows before the page is relied on.
 - Within one appointment, the co-pay is read from its newest internal
   note only.
-- The insurance policy's own co-payment is shown but decides nothing.
+- The insurance policy's own co-payment is shown but is never used as
+  the Fee.
 - Migration 0023 goes in its own change, merged and applied first.
 - Insurance shows payer, co-payment and deductible; member and group ids
   are left off — they are not needed to see what a patient pays.
