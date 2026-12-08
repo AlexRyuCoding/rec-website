@@ -23,6 +23,7 @@
 - All dates are calendar days in the clinic's timezone (`CLINIC_TZ`); the server may run in UTC.
 - No migration fallback in code. The audit row fails open by the existing rule.
 - Merging to `main` deploys to the live site: merge only with the owner's yes, after hours. Migrations are applied by the owner (job `rac-migrate`), never by this plan. The owner runs the shape script in a terminal of their own.
+- `npx tsc --noEmit` is clean before every commit (vitest does not type-check); `npm run test:ops` needs Node 22.18 or newer (this machine's default shell Node is older — use nvm's Node 24).
 - A fresh branch per pull request. Commit messages end with `Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>`.
 
 ## Review Focus
@@ -88,9 +89,9 @@ HERBAL_TITLE_PATTERN  = /^[^\p{L}]*herbal\s+med/iu
 INITIAL_VISIT_PATTERN = /\binitial\s+visit\b/i
 RECEIPT_FORM_PATTERN  = /^\s*herbal\s+medicine\s+receipt\b/i
 VISIT_COUNT_PATTERN   = /\bvisits?\s*[#:]?\s*(\d{1,3})\s*(?:\/|of)\s*(\d{1,3})(?!\d|\s*\/\s*\d)/i   // the first match in a note
-DUE_LINE_PATTERN      = /^\s*due(?:\s+date)?\s*[:\-]?\s*(?:[a-z]{3,9}\.?,?\s+)?(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})\s*$/i
-ORDERED_LINE_PATTERN  = /^\s*date\s+ordered\s*[:\-]?\s*(?:[a-z]{3,9}\.?,?\s+)?(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})\b/i
-BALANCE_LINE_PATTERN  = /^\s*balance(?:\s+due)?\s*[:\-]?\s*\$?\s*(\d{1,5}(?:\.\d{1,2})?)\s*$/i
+DUE_LINE_PATTERN      = /^\s*due(?:\s+date)?\s*[:-]?\s*(?:[a-z]{3,9}\.?,?\s+)?(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})\s*$/i
+ORDERED_LINE_PATTERN  = /^\s*date\s+ordered\s*[:-]?\s*(?:[a-z]{3,9}\.?,?\s+)?(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})\b/i
+BALANCE_LINE_PATTERN  = /^\s*balance(?:\s+due)?\s*[:-]?\s*\$?\s*(\d{1,5}(?:\.\d{1,2})?)\s*$/i
 summarizeBriefShape({ taskLists, sessions, formChecks, receiptChecks }) -> string[]   // lines of counts and type names only
 ```
 
@@ -98,6 +99,7 @@ summarizeBriefShape({ taskLists, sessions, formChecks, receiptChecks }) -> strin
   1. `GET /consultant/reminders?completed=false&limit=100` three ways: no `type`, `type=consultant`, `type=client`.
   2. Today's sessions (as `pb-appointments-shape.js`).
   3. `GET /consultant/formrequests?records=<id>&limit=100` for up to 5 of today's Initial Visit patients and up to 5 patients of open Herbal Med tasks.
+  The request helpers both shape scripts use live in `scripts/pb-request.js` (not copied).
 - What it prints, per gate question:
   - **G1** per task list: HTTP result, number of items, `hasMore`, a count per `reminderType`, per `isTeamShared`, per type of `completed`.
   - **G2** of the list with the most Herbal Med matches: how many titles match; of those, how many have `clientRecord.id` as text, `notes` per type, how many notes have a readable Due line, Ordered line and Balance line, how many have a `dueDate`.
@@ -120,7 +122,7 @@ Read the output before Part 2:
 
 - **G1 — can the key see the tasks?** If every task list is empty or refused, STOP: Herbal orders cannot be built as designed; ask the owner. Otherwise note which `type` (if any) `fetchOpenTaskItems` must send.
 - **G2** — if `notes` is not text in the list, or few notes have a readable Due line, adjust `parsePbTasks` / the Due pattern in Task 3 (both copies) and say so in PR B.
-- **G3** — confirm `completed` is a boolean and `form.name` is text; if `records=` did not narrow the list, STOP and ask.
+- **G3** — confirm `completed` is a boolean and `form.name` is text; every list's "for the patient asked: N of M" must have N equal to M — if `records=` did not narrow the list, STOP and ask.
 - **G4** — if notes hold "visit" where the rule reads no count, look at the count of each and widen the rule only for a form the owner confirms.
 
 Record the answers (with the date) in PR B's description and in CLAUDE.md (Task 10).
