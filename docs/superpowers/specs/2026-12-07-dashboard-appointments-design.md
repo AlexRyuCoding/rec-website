@@ -227,10 +227,11 @@ shown, not read).
     nothing;
   - otherwise the route asks Practice Better for those patients' records
     — one request per patient with an insurance appointment that day, a
-    few at a time (5 a second is Practice Better's limit). A "yes" is
+    few at a time (5 a second is Practice Better's limit), all on ONE
+    sign-in to Practice Better per load, not one each. A "yes" is
     remembered in the server's memory for the rest of the day (the
-    patient's Practice Better id and nothing else), so each patient is
-    asked about once; a "no" is asked again on every load, which is what
+    patient's Practice Better id and the insurer's name — what the row
+    shows — and nothing else), so each patient is asked about once; a "no" is asked again on every load, which is what
     makes the flag go away on the next refresh after the insurance is
     entered. The memory is a saving only: when it is empty (a restart)
     the patients are simply asked again.
