@@ -177,8 +177,11 @@ const SESSIONS_MAX_PAGES = 4;
  * `complete` is false if there were more than could be fetched. Throws if
  * Practice Better cannot be reached or refuses.
  *
- * Costs one token request plus one request per 100 sessions; callers go
- * through the shared cache in expected-server.ts, never straight here.
+ * Costs one token request plus one request per 100 sessions. The Expected
+ * list calls it only through the shared cache in expected-server.ts; the
+ * dashboard's Appointments list (appointments-server.ts) calls it straight,
+ * for any one day, because it may keep nothing — fees and notes are never
+ * stored — and it loads only while the tab is open.
  */
 export async function fetchDaySessionItems(
   now: Date

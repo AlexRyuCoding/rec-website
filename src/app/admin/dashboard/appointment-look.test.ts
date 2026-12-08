@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { AppointmentRow, InsuranceStatus } from "@/lib/appointments";
-import { insuranceLook, paymentLook, summaryLine } from "./appointment-look";
+import {
+  DAY_STEP_WAIT_MS,
+  insuranceLook,
+  paymentLook,
+  REFRESH_MS,
+  REFRESH_REST_MS,
+  summaryLine,
+} from "./appointment-look";
 
 function row(insurance: InsuranceStatus | null, id = "s1"): AppointmentRow {
   return {
@@ -22,6 +29,16 @@ function row(insurance: InsuranceStatus | null, id = "s1"): AppointmentRow {
 
 const rows = (n: number, none = 0) =>
   Array.from({ length: n }, (_, i) => row(i < none ? "none" : null, `s${i}`));
+
+describe("timing", () => {
+  // ‹ › pressed five times quickly asks Practice Better once, for the day
+  // landed on: the request waits this long after the LAST press.
+  it("waits 400 ms after the last day step before asking", () => {
+    expect(DAY_STEP_WAIT_MS).toBe(400);
+    expect(REFRESH_MS).toBe(5 * 60_000);
+    expect(REFRESH_REST_MS).toBe(30_000);
+  });
+});
 
 describe("paymentLook", () => {
   // Shape as well as colour, like every status on the dashboard.

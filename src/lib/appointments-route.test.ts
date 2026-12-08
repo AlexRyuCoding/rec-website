@@ -86,6 +86,12 @@ let refuse: (q: FakeQuery) => string | undefined = () => undefined;
 
 let realFetch: unknown;
 let logged: ReturnType<typeof vi.spyOn>[];
+const LOG_METHODS = ["log", "info", "warn", "error", "debug"] as const;
+// Every console call made, as [method, ...arguments].
+const logCalls = () =>
+  logged.flatMap((spy, i) =>
+    spy.mock.calls.map((args) => [LOG_METHODS[i], ...args])
+  );
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
@@ -106,7 +112,7 @@ beforeEach(() => {
     }
   );
   realFetch = vi.spyOn(globalThis, "fetch");
-  logged = (["log", "info", "warn", "error", "debug"] as const).map((m) =>
+  logged = LOG_METHODS.map((m) =>
     vi.spyOn(console, m).mockImplementation(() => {})
   );
 });
@@ -172,9 +178,11 @@ describe("GET /api/admin/appointments", () => {
     expect(cache).toBe("no-store");
     expect(body).toEqual({ error: "Practice Better could not be reached." });
     expect(auditRows()).toHaveLength(0);
+    // Only the loader's own fixed line; the route adds nothing.
+    expect(logCalls()).toEqual([["error", "PB appointments fetch failed"]]);
   });
 
-  it("patients unreadable → 500", async () => {
+  it("patients unreadable → 500, with one fixed line in the log", async () => {
     vi.mocked(fetchDaySessionItems).mockImplementation(
       day([session_("s1", "pb-1", "09:00")])
     );
@@ -183,6 +191,7 @@ describe("GET /api/admin/appointments", () => {
     expect(status).toBe(500);
     expect(body).toEqual({ error: "Database error" });
     expect(auditRows()).toHaveLength(0);
+    expect(logCalls()).toEqual([["error", "appointments load failed"]]);
   });
 
   it("a locked dashboard gets 423 and Practice Better is not asked", async () => {
@@ -219,7 +228,8 @@ describe("GET /api/admin/appointments", () => {
       day([
         session_("s1", "pb-1", "09:00", {
           service: { name: "Insurance Acupuncture" },
-          internalNotes: [{ text: "SENTINEL COPAY $77" }],
+          fee: { amount: 0 },
+          internalNotesHistory: [{ notes: "SENTINEL COPAY $77" }],
         }),
       ])
     );
@@ -233,7 +243,11 @@ describe("GET /api/admin/appointments", () => {
     } as never);
     const { status, body } = await ask();
     expect(status).toBe(200);
-    // It did reach the reply, so the checks below mean something.
+    // It did reach the reply, so the checks below mean something: the
+    // note, the fee read from it, and the insurer.
+    const row = (body.rows as Record<string, unknown>[])[0];
+    expect(row.internalNotes).toEqual(["SENTINEL COPAY $77"]);
+    expect(row.fee).toEqual({ cents: 7700, fromNote: true });
     expect(JSON.stringify(body)).toContain("SENTINEL-PAYER");
     expect(auditRows()).toHaveLength(1);
     expect(JSON.stringify(auditRows())).not.toMatch(/SENTINEL/);

@@ -14,6 +14,10 @@ import type { PillLook } from "../ui/StatusPill";
 // a day for everything the clinic does).
 export const REFRESH_MS = 5 * 60_000;
 export const REFRESH_REST_MS = 30_000;
+// ‹ › change the day shown at once, but the new day is asked for only this
+// long after the LAST press: stepping five days back is one load (about
+// twenty Practice Better requests and an audit row), not five.
+export const DAY_STEP_WAIT_MS = 400;
 
 // Existing tones only: each with its own shape as well as colour. A paid
 // visit is "done" (grey, a check); the other two are still owed.

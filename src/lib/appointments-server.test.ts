@@ -3,6 +3,8 @@ import { fetchClientRecord, getPbToken } from "./practice-better";
 import {
   createInsuranceMemo,
   INSURANCE_LOOKUP_BUDGET_MS,
+  INSURANCE_LOOKUP_SPACING_MS,
+  INSURANCE_LOOKUPS_AT_ONCE,
   loadAppointments,
   PracticeBetterUnavailable,
 } from "./appointments-server";
@@ -268,12 +270,12 @@ describe("loadAppointments", () => {
     expect(count).toBe(2);
   });
 
-  it("never more than four look-ups at once", async () => {
+  // Ten insurance patients whose look-ups each take a second: starts are
+  // spaced, and never more than four run at once.
+  const tenInsurance = () => {
     const patients = Array.from({ length: 10 }, (_, i) => patient(i + 1));
-    const db = fakeSupabase({ patients });
-    let running = 0;
-    let max = 0;
-    await loadAppointments(db.client, DAY, NOW, {
+    return {
+      db: fakeSupabase({ patients }),
       fetchDay: day(
         patients.map((p, i) =>
           insurance(
@@ -283,16 +285,106 @@ describe("loadAppointments", () => {
           )
         )
       ),
-      fetchRecord: async () => {
+    };
+  };
+
+  it("never more than four look-ups at once, each started at least 150 ms after the last", async () => {
+    expect(INSURANCE_LOOKUPS_AT_ONCE).toBe(4);
+    expect(INSURANCE_LOOKUP_SPACING_MS).toBe(150);
+    vi.useFakeTimers();
+    const { db, fetchDay } = tenInsurance();
+    const t0 = Date.now();
+    const starts: number[] = [];
+    let running = 0;
+    let max = 0;
+    const load = loadAppointments(db.client, DAY, NOW, {
+      fetchDay,
+      fetchRecord: () => {
+        starts.push(Date.now() - t0);
         running++;
         max = Math.max(max, running);
-        for (let i = 0; i < 5; i++) await Promise.resolve();
-        running--;
-        return withNone;
+        return new Promise((resolve) =>
+          setTimeout(() => {
+            running--;
+            resolve(withNone);
+          }, 1000)
+        );
       },
       memo: createInsuranceMemo(),
     });
+    await vi.advanceTimersByTimeAsync(INSURANCE_LOOKUP_BUDGET_MS);
+    const { reply } = await load;
+    expect(starts).toHaveLength(10);
+    // The first starts at once.
+    expect(starts[0]).toBe(0);
+    for (let i = 1; i < starts.length; i++) {
+      expect(starts[i] - starts[i - 1], `start ${i}`).toBeGreaterThanOrEqual(
+        INSURANCE_LOOKUP_SPACING_MS
+      );
+    }
     expect(max).toBe(4);
+    expect(reply.rows.map((r) => r.insurance?.status)).toEqual(
+      Array(10).fill("none")
+    );
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("spaces look-ups that answer at once", async () => {
+    vi.useFakeTimers();
+    const { db, fetchDay } = tenInsurance();
+    const t0 = Date.now();
+    const starts: number[] = [];
+    const load = loadAppointments(db.client, DAY, NOW, {
+      fetchDay,
+      fetchRecord: async () => {
+        starts.push(Date.now() - t0);
+        return withPolicy;
+      },
+      memo: createInsuranceMemo(),
+    });
+    await vi.advanceTimersByTimeAsync(INSURANCE_LOOKUP_BUDGET_MS);
+    await load;
+    expect(starts).toEqual(
+      Array.from({ length: 10 }, (_, i) => i * INSURANCE_LOOKUP_SPACING_MS)
+    );
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("starts nothing once the budget is spent, and leaves no wait behind", async () => {
+    vi.useFakeTimers();
+    const patients = Array.from({ length: 80 }, (_, i) => patient(i + 1));
+    const db = fakeSupabase({ patients });
+    let started = 0;
+    const load = loadAppointments(db.client, DAY, NOW, {
+      fetchDay: day(
+        patients.map((p, i) =>
+          insurance(
+            `s${i}`,
+            p.pb_client_id,
+            `08:${String(i % 60).padStart(2, "0")}`
+          )
+        )
+      ),
+      fetchRecord: async () => {
+        started++;
+        return withPolicy;
+      },
+      memo: createInsuranceMemo(),
+    });
+    await vi.advanceTimersByTimeAsync(INSURANCE_LOOKUP_BUDGET_MS);
+    const { reply } = await load;
+    // 0, 150, ..., 7950 ms: 54 starts inside the budget, then none.
+    const inBudget =
+      Math.floor(
+        (INSURANCE_LOOKUP_BUDGET_MS - 1) / INSURANCE_LOOKUP_SPACING_MS
+      ) + 1;
+    expect(started).toBe(inBudget);
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(started).toBe(inBudget);
+    expect(
+      reply.rows.filter((r) => r.insurance?.status === "unknown")
+    ).toHaveLength(80 - inBudget);
   });
 
   it("a look-up that never answers leaves that row unknown and the list still arrives", async () => {

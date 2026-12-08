@@ -18,6 +18,7 @@ import { Pill } from "../ui/StatusPill";
 import { tableClass, tdClass, thClass, trClass } from "../ui/styles";
 import Tag from "../ui/Tag";
 import {
+  DAY_STEP_WAIT_MS,
   insuranceLook,
   paymentLook,
   REFRESH_MS,
@@ -63,8 +64,12 @@ const NOTE = "whitespace-pre-wrap [overflow-wrap:anywhere]";
 // the Paid pill says what differs.
 //
 // A long note would take all the spare width and squeeze the name and the
-// service to a word a line; on a wide window those two keep a width of
-// their own. (Narrower, there is no width to spare: the table would scroll.)
+// service to a word a line. So, at every window width, the name and the
+// service keep a width of their own ("Insurance 🏥 Follow Up Visit" in two
+// lines at most) and the notes may not grow past a reading width. The
+// widths sit on a block INSIDE each cell: that is what a table column
+// respects in every browser. If the table then needs more room than the
+// window has, its own box scrolls sideways — never the page.
 function Row({ row }: { row: AppointmentRow }) {
   const paid = paymentLook(row.paymentStatus);
   const insurance = row.insurance && insuranceLook(row.insurance.status);
@@ -75,12 +80,12 @@ function Row({ row }: { row: AppointmentRow }) {
       >
         {clock(row.at)}
       </td>
-      <td className={`${tdClass} xl:min-w-[8.5rem]`}>
-        <div className="font-semibold">{row.name}</div>
+      <td className={tdClass}>
+        <div className="min-w-[6.5rem] font-semibold">{row.name}</div>
         {row.noShow && <Tag className="mt-1">No-show</Tag>}
       </td>
-      <td className={`${tdClass} xl:min-w-[12rem]`}>
-        <div>{row.service ?? "—"}</div>
+      <td className={tdClass}>
+        <div className="min-w-[8rem]">{row.service ?? "—"}</div>
         {row.practitioner && (
           <div className="text-ui-text-2">{row.practitioner}</div>
         )}
@@ -127,15 +132,17 @@ function Row({ row }: { row: AppointmentRow }) {
           )
         ) : null}
       </td>
-      <td className={`${tdClass} min-w-[16rem]`}>
-        {row.internalNotes.map((note, i) => (
-          <p
-            key={i}
-            className={`${NOTE} ${i > 0 ? "mt-2 border-t border-ui-line pt-2" : ""}`}
-          >
-            {note}
-          </p>
-        ))}
+      <td className={tdClass}>
+        <div className="min-w-[9rem] max-w-[36rem] xl:min-w-[16rem]">
+          {row.internalNotes.map((note, i) => (
+            <p
+              key={i}
+              className={`${NOTE} ${i > 0 ? "mt-2 border-t border-ui-line pt-2" : ""}`}
+            >
+              {note}
+            </p>
+          ))}
+        </div>
       </td>
     </tr>
   );
@@ -169,8 +176,17 @@ export default function AppointmentsPanel({ active }: { active: boolean }) {
   );
   // Signed out or locked: nothing more is asked.
   const stoppedRef = useRef(false);
+  // A day step waiting to be asked for (DAY_STEP_WAIT_MS after the last
+  // press of ‹ or ›).
+  const stepTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(
+    undefined
+  );
 
   const load = useCallback(async () => {
+    // Any load asks for the day now chosen, so a step still waiting is
+    // done by this one.
+    clearTimeout(stepTimerRef.current);
+    stepTimerRef.current = undefined;
     const day = askedRef.current;
     const request = ++requestRef.current;
     lastLoadRef.current = Date.now();
@@ -182,6 +198,7 @@ export default function AppointmentsPanel({ active }: { active: boolean }) {
       );
       if (res.status === 401 || res.status === 423) {
         stoppedRef.current = true;
+        clearTimeout(stepTimerRef.current);
         leaveDashboard(res.status);
         return;
       }
@@ -227,19 +244,36 @@ export default function AppointmentsPanel({ active }: { active: boolean }) {
     void load();
     const requests = requestRef;
     const restTimer = restTimerRef;
+    const stepTimer = stepTimerRef;
     return () => {
       requests.current++;
       clearTimeout(restTimer.current);
+      clearTimeout(stepTimer.current);
     };
   }, [load]);
 
-  // Another day: its own list, from "Loading…".
-  const goTo = (day: string | null) => {
+  // Another day: its own list, from "Loading…". The day shown changes at
+  // once. "Today" asks at once; ‹ › ask only DAY_STEP_WAIT_MS after the
+  // LAST press, so stepping five days back is one load for the day landed
+  // on, not five (each is about twenty Practice Better requests and an
+  // audit row for a day never seen).
+  const goTo = (day: string | null, { wait = false } = {}) => {
     askedRef.current = day;
     setAsked(day);
     setList(null);
     setFailure(null);
-    void load();
+    if (!wait) {
+      void load();
+      return;
+    }
+    clearTimeout(stepTimerRef.current);
+    // A reply still on its way, for the day just left, is not shown.
+    requestRef.current++;
+    setLoading(true);
+    stepTimerRef.current = setTimeout(() => {
+      stepTimerRef.current = undefined;
+      if (!stoppedRef.current) void load();
+    }, DAY_STEP_WAIT_MS);
   };
 
   // While this tab is showing and the browser tab is visible: refresh once
@@ -273,7 +307,7 @@ export default function AppointmentsPanel({ active }: { active: boolean }) {
         <div className="flex items-center gap-1.5">
           <Button
             aria-label="Previous day"
-            onClick={() => shown && goTo(stepDay(shown, -1))}
+            onClick={() => shown && goTo(stepDay(shown, -1), { wait: true })}
             disabled={!shown || !earliest || shown <= earliest}
             className="px-2.5"
           >
@@ -285,7 +319,7 @@ export default function AppointmentsPanel({ active }: { active: boolean }) {
           </span>
           <Button
             aria-label="Next day"
-            onClick={() => shown && goTo(stepDay(shown, 1))}
+            onClick={() => shown && goTo(stepDay(shown, 1), { wait: true })}
             disabled={!shown || !latest || shown >= latest}
             className="px-2.5"
           >

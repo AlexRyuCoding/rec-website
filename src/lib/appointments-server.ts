@@ -49,6 +49,12 @@ export const INSURANCE_LOOKUPS_AT_ONCE = 4;
 // Practice Better allows 5 requests a second; a day has about twenty
 // insurance patients. Past this the list is shown with what is known.
 export const INSURANCE_LOOKUP_BUDGET_MS = 8_000;
+// Look-ups START at least this far apart (still at most
+// INSURANCE_LOOKUPS_AT_ONCE running): four quick answers in a row would
+// otherwise be four requests in a few milliseconds, and Practice Better's
+// 5 a second is for everything the clinic does — the kiosk's check-ins
+// and the rooms board's schedule share it. The first starts at once.
+export const INSURANCE_LOOKUP_SPACING_MS = 150;
 const MEMO_MAX = 2_000;
 
 // What was learnt about who has insurance on file. Only a "yes" is kept: a
@@ -188,8 +194,35 @@ async function lookUpInsurance(
       console.error("PB insurance lookup failed");
     }
   };
+  // Each start takes the next free slot, INSURANCE_LOOKUP_SPACING_MS after
+  // the one before; the first is now. Measured on the monotonic clock, so a
+  // change of the wall clock cannot stretch a wait. The waits are kept so
+  // that none is left running once this returns.
+  let nextStart = performance.now();
+  const waits = new Set<{
+    timer: ReturnType<typeof setTimeout>;
+    done: () => void;
+  }>();
+  const takeTurn = async () => {
+    const now = performance.now();
+    const at = Math.max(now, nextStart);
+    nextStart = at + INSURANCE_LOOKUP_SPACING_MS;
+    if (at <= now) return;
+    await new Promise<void>((resolve) => {
+      const wait = {
+        done: resolve,
+        timer: setTimeout(() => {
+          waits.delete(wait);
+          resolve();
+        }, at - now),
+      };
+      waits.add(wait);
+    });
+  };
   const worker = async () => {
     for (let id = queue.shift(); id !== undefined; id = queue.shift()) {
+      if (closed) return;
+      await takeTurn();
       if (closed) return;
       await lookUp(id);
     }
@@ -208,6 +241,12 @@ async function lookUpInsurance(
   } finally {
     closed = true;
     clearTimeout(timer);
+    // A worker waiting for its turn is let go; it sees `closed` and stops.
+    for (const wait of waits) {
+      clearTimeout(wait.timer);
+      wait.done();
+    }
+    waits.clear();
   }
   return found;
 }

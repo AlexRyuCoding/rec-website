@@ -42,6 +42,8 @@ export const GET = dashboardRoute(async (req, { email: staffEmail }) => {
         { status: 502, headers: noStore }
       );
     }
+    // A fixed line only: the error may carry what was being read.
+    console.error("appointments load failed");
     return NextResponse.json(
       { error: "Database error" },
       { status: 500, headers: noStore }
