@@ -127,9 +127,30 @@ Read the output before Part 2:
 
 Record the answers (with the date) in PR B's description and in CLAUDE.md (Task 10).
 
+**The gate's answers (the owner's run, 2026-12-08, after #96 was merged):**
+
+- **G1 — yes.** All three task lists answered. The Herbal Med tasks are the team's own tasks: `reminderType: consultant`, team-shared, 7 open, one page. The untyped list is mostly tasks assigned to clients (93 of its first 100, with more pages). So `fetchOpenTaskItems` sends `type=consultant`.
+- **G2 — as designed.** 7 of 7 Herbal Med tasks carry a client record id and a text note; a readable Due line in 6, an Ordered line in 6, a Balance line in 5; none has a due date of its own in Practice Better. The patterns stay as they are: a note that does not follow the format shows "No due date" or no "Owes" tag, as designed.
+- **G3 — as designed.** `completed` is a boolean and `form.name` is text everywhere; `records=` narrows the list (N of N for all five patients); `dateCompleted` is text when completed and absent when not; at most 22 requests for a patient (under the 100 a page). 2 of 5 herbal patients have a completed receipt.
+- **G4 — not answered.** The clinic had no sessions on the day of the run, and the script only looked at today. Task 2b gives the script a day to look at; the owner runs it for a clinic day before PR B is merged. The visit-count wording itself comes from the owner's own screenshots.
+
 ---
 
 # Part 2 — PR B: the tab (a fresh branch `daily-brief-tab` from the updated `main`)
+
+### Task 2b: The shape check looks at any day
+
+**Files:**
+- Modify: `scripts/pb-brief-shape.js`, `scripts/pb-brief-shape-lib.js`, `scripts/pb-brief-shape-lib.test.ts`, `deploy/RUNBOOK.md`
+
+**Interfaces:**
+- Produces: `node scripts/pb-brief-shape.js [YYYY-MM-DD]` — without a day, the clinic's today (as now); with one, that day's sessions (`dayBounds(day)` from `scripts/pb-request.js`), exactly as `pb-appointments-shape.js` takes its day. A day not written `YYYY-MM-DD` stops with `The day must be written YYYY-MM-DD.` before anything is asked. The output's first lines say which day was checked (`Day checked: 2026-12-07` — the day asked for is the owner's own input, not data) and the G4 heading reads "that day's sessions". Tasks and form requests are not affected by the day.
+
+- [ ] **Step 1: Write the failing test** — `summarizeBriefShape({ …, day: "2026-12-07" })` has the line `Day checked: 2026-12-07`; the SENTINEL test still passes with a day given.
+- [ ] **Step 2: Run it.** Expected: FAIL.
+- [ ] **Step 3: Implement**; the runbook section gains the second command with a day and one sentence on why (a day the clinic was closed has no appointments to look at).
+- [ ] **Step 4: Run `npx vitest run scripts/`, `npx tsc --noEmit`, `npm run lint`.** Expected: PASS.
+- [ ] **Step 5: Commit** — `feat(brief): the shape check takes a day, for a day the clinic was open`.
 
 ### Task 3: The rules — `src/lib/brief.ts`
 
@@ -249,7 +270,7 @@ export function insuranceLookups(pbClientIds: string[], learntOn: string, fetchR
 
 ```ts
 // practice-better.ts
-// GET /consultant/reminders?completed=false&limit=100 (+ the `type` the gate chose), before_id cursor as fetchDaySessionItems, at most 3 pages. Throws when unreachable or refused.
+// GET /consultant/reminders?completed=false&type=consultant&limit=100 (gate G1: the Herbal Med tasks are the team's `consultant` tasks), before_id cursor as fetchDaySessionItems, at most 3 pages. Throws when unreachable or refused.
 export async function fetchOpenTaskItems(): Promise<{ items: unknown[]; complete: boolean }>;
 // GET /consultant/formrequests?records=<id>&limit=100, one page; complete = !hasMore. PB_TIMEOUT_MS. Throws on a non-2xx.
 export async function fetchFormRequestItems(recordId: string, token?: string): Promise<{ items: unknown[]; complete: boolean }>;
@@ -289,7 +310,7 @@ export async function loadBrief(supabase: SupabaseClient, nowMs: number, deps?: 
   - `insurance.none` / `unknown` count appointment ROWS of insurance services, as the Appointments summary does.
   - `patientIds`: every patient of ours named in any part, deduplicated.
 
-- [ ] **Step 1: Write the failing tests.** `practice-better.test.ts`: `fetchOpenTaskItems` sends `completed=false&limit=100`, pages with `before_id`, stops at 3 pages with `complete: false`, throws on 500; `fetchFormRequestItems` sends `records=<id>`, uses the token given, `complete: false` when `hasMore`. `brief-server.test.ts` (the in-memory database `src/lib/testing/fake-supabase.ts`, injected fetchers):
+- [ ] **Step 1: Write the failing tests.** `practice-better.test.ts`: `fetchOpenTaskItems` sends `completed=false&type=consultant&limit=100`, pages with `before_id`, stops at 3 pages with `complete: false`, throws on 500; `fetchFormRequestItems` sends `records=<id>`, uses the token given, `complete: false` when `hasMore`. `brief-server.test.ts` (the in-memory database `src/lib/testing/fake-supabase.ts`, injected fetchers):
   - `"a full day"` — the reply's parts match fixtures (two new patients, one visit row, three orders).
   - `"sessions down → today is null, herbal still shows"` and the reverse; `"patients unreadable → throws"`.
   - **(Review Focus 5)** `"two Initial Visits for one patient are one row"`; `"a new patient who also has a herbal order is asked about once"` — `fetchForms` called once for that id; `"two open orders for one patient: neither is signed and no receipt is asked for"`.
