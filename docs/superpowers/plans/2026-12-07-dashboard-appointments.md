@@ -124,13 +124,6 @@ const isInsuranceServiceName = (name) =>
 | G6 | `fee amounts above zero that are multiples of 100` is n/n or nearly (the fee is in cents, as Practice Better's spec says) | continue | **STOP — back to the owner** (the unit of the fee is not what the spec says) |
 | G7 | `internal notes containing "<"` | `noteText` (Task 3) is exercised by real data — say so in the PR | nothing changes (`noteText` is built either way) |
 
---- | --- | --- | --- |
-| G1 | `internalNotesHistory` present in the LIST | continue | **STOP — back to the owner** (spec: changes the design) |
-| G2 | `fee` and `paymentStatus` present in the LIST | continue | **STOP — back to the owner** |
-| G3 | fetched records: `profile.healthInsuranceProfile` `present` ≥ 1 (a `null` or an absent key is not "present"; if only the top-level probe is ever present, STOP — the app reads `profile.…`) | Task 4 as written | **STOP — back to the owner** (the flag has no source) |
-| G4 | the record INSIDE a session: `profile.healthInsuranceProfile` `present` ≥ 1 | Task 4 variant "embedded" | Task 4 variant "look-up" |
-| G5 | `fee kinds` for insurance services: mostly above zero | nothing changes | tell the owner in the PR: the note fallback will be the usual case |
-
 ---
 
 ### GATE RESULT — 2026-12-07 (the owner ran the shape check for the clinic day 2026-12-04)
