@@ -13,65 +13,21 @@
 require("dotenv").config({ path: ".env.local", quiet: true });
 const { summarizeShape, isInsuranceServiceName } = require("./pb-shape-lib.js");
 
-const PB_BASE = "https://api.practicebetter.io";
-const CLINIC_TZ = "America/Los_Angeles";
+const {
+  PB_BASE,
+  CLINIC_TZ,
+  PAUSE_MS,
+  dayBounds,
+  request,
+  sleep,
+  requireCredentials,
+  signIn,
+} = require("./pb-request.js");
+
 const MAX_RECORDS = 10;
-const PAUSE_MS = 300;
-const TIMEOUT_MS = 20000;
-
-// The same bounds clinicDayBounds (src/lib/practice-better.ts) builds, for
-// any day. The offset is read at midday, away from the 2 am clock change.
-function dayBounds(day) {
-  const [y, m, d] = day.split("-").map(Number);
-  const offset =
-    new Intl.DateTimeFormat("en-US", {
-      timeZone: CLINIC_TZ,
-      timeZoneName: "longOffset",
-    })
-      .formatToParts(new Date(Date.UTC(y, m - 1, d, 20)))
-      .find((p) => p.type === "timeZoneName")
-      ?.value.replace("GMT", "") || "-08:00";
-  return { gte: `${day}T00:00:00${offset}`, lte: `${day}T23:59:59${offset}` };
-}
-
-// Stops the run with the step and the status — nothing else.
-function failStep(step, status) {
-  console.error(`Step "${step}" failed: ${status}`);
-  process.exit(1);
-}
-
-// `failure` is only ever "HTTP <status>" or "no response" — never reply text.
-async function request(step, url, init, { fatal = true } = {}) {
-  const fail = (failure) => {
-    if (fatal) failStep(step, failure);
-    console.error(`Step "${step}" failed: ${failure} (counted, continuing)`);
-    return { ok: false, body: null, failure };
-  };
-  let res;
-  try {
-    res = await fetch(url, {
-      ...init,
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-    });
-  } catch {
-    // The error object can carry the address; say only that nothing came back.
-    return fail("no response");
-  }
-  if (!res.ok) return fail(`HTTP ${res.status}`);
-  try {
-    return { ok: true, body: await res.json(), failure: null };
-  } catch {
-    return fail("no response");
-  }
-}
-
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function main() {
-  if (!process.env.PB_CLIENT_ID || !process.env.PB_CLIENT_SECRET) {
-    console.error("PB_CLIENT_ID / PB_CLIENT_SECRET are not set.");
-    process.exit(1);
-  }
+  requireCredentials();
   const arg = process.argv[2];
   if (arg !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(arg)) {
     console.error("The day must be written YYYY-MM-DD.");
@@ -81,19 +37,7 @@ async function main() {
     arg ?? new Date().toLocaleDateString("en-CA", { timeZone: CLINIC_TZ });
   const { gte, lte } = dayBounds(day);
 
-  const tokenStep = await request("token", `${PB_BASE}/oauth2/token`, {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({
-      grant_type: "client_credentials",
-      client_id: process.env.PB_CLIENT_ID,
-      client_secret: process.env.PB_CLIENT_SECRET,
-      scope: "read",
-    }),
-  });
-  const token = tokenStep.body?.access_token;
-  if (typeof token !== "string") failStep("token", "reply had no token");
-  const auth = { headers: { Authorization: `Bearer ${token}` } };
+  const auth = await signIn();
 
   const params = new URLSearchParams({
     date_gte: gte,
