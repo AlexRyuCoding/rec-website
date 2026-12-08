@@ -917,6 +917,25 @@ Bring your copy of the repository up to date first (`git pull`), so the
 script is there. It prints counts and type names only, so its output may
 be copied to Claude. Pick a day with at least one insurance appointment.
 
+### Checking what Practice Better sends for the Daily Brief
+
+The Daily Brief tab will read the clinic's open tasks, the forms patients
+have been sent and the notes on today's appointments. Nobody has seen what
+those look like in a real reply yet, so this looks first. Same terminal,
+same two settings as above:
+
+```sh
+PB_CLIENT_ID="$(gcloud secrets versions access latest --secret=pb-client-id)" \
+PB_CLIENT_SECRET="$(gcloud secrets versions access latest --secret=pb-client-secret)" \
+  node scripts/pb-brief-shape.js
+```
+
+It only reads, looks at today, and takes about ten seconds. It prints
+counts and type names only, never a task, a note, a name or a date, so its
+output may be copied to Claude. Run it once before the tab is built, and
+again if the tab ever seems to be missing tasks or forms Practice Better
+does show.
+
 ## Part 5 — Clean up, after two normal clinic days
 
 1. You confirm two clinic days ran without a hosting problem.
