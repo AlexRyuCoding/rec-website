@@ -118,8 +118,8 @@ const isInsuranceServiceName = (name) =>
 | --- | --- | --- | --- |
 | G1 | `internalNotesHistory` present in the LIST | continue | **STOP — back to the owner** (spec: changes the design) |
 | G2 | `fee` and `paymentStatus` present in the LIST | continue | **STOP — back to the owner** |
-| G3 | fetched records: `healthInsuranceProfile` `present` ≥ 1 | Task 4 as written | **STOP — back to the owner** (the flag has no source) |
-| G4 | the record INSIDE a session carries `healthInsuranceProfile` (key count > 0) | Task 4 variant "embedded" | Task 4 variant "look-up" |
+| G3 | fetched records: `profile.healthInsuranceProfile` `present` ≥ 1 (a `null` or an absent key is not "present"; if only the top-level probe is ever present, STOP — the app reads `profile.…`) | Task 4 as written | **STOP — back to the owner** (the flag has no source) |
+| G4 | the record INSIDE a session: `profile.healthInsuranceProfile` `present` ≥ 1 | Task 4 variant "embedded" | Task 4 variant "look-up" |
 | G5 | `fee kinds` for insurance services: mostly above zero | nothing changes | tell the owner in the PR: the note fallback will be the usual case |
 
 ---
