@@ -41,18 +41,20 @@ export interface InsuranceFound {
   payer: string | null;
 }
 
-const clinicDay = (ms: number) =>
+export const clinicDay = (ms: number) =>
   new Date(ms).toLocaleDateString("en-CA", { timeZone: CLINIC_TZ });
 
-const text = (value: unknown): string | null =>
+export const text = (value: unknown): string | null =>
   typeof value === "string" && value.trim() ? value.trim() : null;
 
-const asObject = (value: unknown): Record<string, unknown> | undefined =>
+export const asObject = (
+  value: unknown
+): Record<string, unknown> | undefined =>
   value && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : undefined;
 
-const fullName = (profile: Record<string, unknown> | undefined) =>
+export const fullName = (profile: Record<string, unknown> | undefined) =>
   `${text(profile?.firstName) ?? ""} ${text(profile?.lastName) ?? ""}`.trim() ||
   null;
 
@@ -340,7 +342,7 @@ const YMD = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 // A calendar day as a UTC date, so arithmetic on it is arithmetic on days
 // (never "add 24 hours", which is wrong on a clock-change day).
-function utcDay(ymd: string): number | null {
+export function utcDay(ymd: string): number | null {
   const m = YMD.exec(ymd);
   if (!m) return null;
   const ms = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));

@@ -1,0 +1,567 @@
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { describe, expect, it } from "vitest";
+import type { DayAppointment, KnownPatient } from "./appointments";
+import {
+  GOAL_MAX,
+  balanceFromNote,
+  cleanGoalText,
+  dueFromNote,
+  formsAnswer,
+  glanceOf,
+  goalIsStale,
+  herbalOrders,
+  isHerbalReceipt,
+  isHerbalTitle,
+  isInitialVisit,
+  nameFromHerbalTitle,
+  orderDay,
+  orderedFromNote,
+  parsePbFormRequests,
+  parsePbTasks,
+  receiptSignedSince,
+  visitCountFromNote,
+  visitsRunningOut,
+  type OpenTask,
+} from "./brief";
+
+const SPEC_NOTE =
+  "Date Ordered: TUE 12/01/26\nBalance: $100\nDue: MON 12/07/26";
+
+describe("isInitialVisit", () => {
+  it("reads the words, in any spacing and capitals", () => {
+    expect(isInitialVisit("Insurance 🟢🏥 Initial Visit")).toBe(true);
+    expect(isInitialVisit("initial  visit")).toBe(true);
+    expect(isInitialVisit("Worker's Compensation 👷⚠️ Initial Visit")).toBe(
+      true
+    );
+    expect(isInitialVisit("Insurance 🏥 Follow Up Visit")).toBe(false);
+    expect(isInitialVisit("Initial Consult")).toBe(false);
+    expect(isInitialVisit(null)).toBe(false);
+  });
+});
+
+describe("visitCountFromNote", () => {
+  it("reads a count anywhere in the note", () => {
+    expect(visitCountFromNote("COPAY $10, Visit 4/5")).toEqual({
+      used: 4,
+      approved: 5,
+    });
+    expect(visitCountFromNote("Dr. X | WC One Call $0 | Visit 6/12")).toEqual({
+      used: 6,
+      approved: 12,
+    });
+    expect(visitCountFromNote("visit 12 / 12")).toEqual({
+      used: 12,
+      approved: 12,
+    });
+    expect(visitCountFromNote("Visit #3 of 6")).toEqual({
+      used: 3,
+      approved: 6,
+    });
+    expect(visitCountFromNote("Visits: 2/8")).toEqual({
+      used: 2,
+      approved: 8,
+    });
+    expect(visitCountFromNote("Follow up visit 3/6 today")).toEqual({
+      used: 3,
+      approved: 6,
+    });
+    expect(
+      visitCountFromNote("Dr. Bob | COPAY $10 | Visit 4/5 | Expires 12/10/2026")
+    ).toEqual({ used: 4, approved: 5 });
+  });
+
+  it("refuses what is not a count", () => {
+    for (const note of [
+      "Visit 12/10/2026",
+      "Visit 4/5/26",
+      "Visit 0/5",
+      "Visit 3/0",
+      "Visit 1234/5",
+      "revisit 4/5",
+      "Visit soon",
+    ]) {
+      expect(visitCountFromNote(note), note).toBeNull();
+    }
+  });
+});
+
+describe("visitsRunningOut", () => {
+  it("names the kind", () => {
+    expect(visitsRunningOut(["Visit 5/5"])).toEqual({
+      used: 5,
+      approved: 5,
+      kind: "last",
+    });
+    expect(visitsRunningOut(["Visit 4/5"])?.kind).toBe("one_left");
+    expect(visitsRunningOut(["Visit 6/5"])?.kind).toBe("over");
+    expect(visitsRunningOut(["Visit 1/1"])?.kind).toBe("last");
+  });
+
+  it("says nothing when there is nothing to say", () => {
+    expect(visitsRunningOut(["Visit 3/5"])).toBeNull();
+    expect(visitsRunningOut([])).toBeNull();
+    expect(visitsRunningOut(["no count"])).toBeNull();
+  });
+
+  it("lets the newest note with a count decide", () => {
+    expect(visitsRunningOut(["call patient", "Visit 5/5"])?.kind).toBe("last");
+    expect(visitsRunningOut(["Visit 2/5", "Visit 5/5"])).toBeNull();
+  });
+});
+
+describe("parsePbTasks", () => {
+  it("copies only the fields it names", () => {
+    const result = parsePbTasks([
+      {
+        id: "t1",
+        title: "🌿🍵Herbal Med Ann Lee",
+        notes: "<p>Due: MON 12/07/26</p><p>Balance: $100</p>",
+        dueDate: "2026-12-08T02:00:00Z",
+        dateCreated: "2026-12-01T17:00:00Z",
+        completed: false,
+        clientRecord: {
+          id: "pb1",
+          profile: { firstName: "Ann", lastName: "Lee", dob: "SENTINEL" },
+          clientNotes: "SENTINEL",
+        },
+        clientNotes: "SENTINEL",
+        attachments: ["SENTINEL"],
+        somethingNew: "SENTINEL",
+      },
+    ]);
+    expect(JSON.stringify(result)).not.toMatch(/SENTINEL/);
+    expect(result).toEqual([
+      {
+        id: "t1",
+        title: "🌿🍵Herbal Med Ann Lee",
+        note: "Due: MON 12/07/26\nBalance: $100",
+        dueDate: "2026-12-08T02:00:00Z",
+        createdAt: "2026-12-01T17:00:00Z",
+        pbClientId: "pb1",
+        pbName: "Ann Lee",
+      },
+    ]);
+  });
+
+  it("is defensive", () => {
+    expect(parsePbTasks("nope")).toEqual([]);
+    expect(parsePbTasks(null)).toEqual([]);
+    const [one] = parsePbTasks([{ id: "t", title: "x", notes: null }]);
+    expect(one.note).toBeNull();
+    expect(one.pbClientId).toBeNull();
+    expect(
+      parsePbTasks([
+        { id: "a", title: "x", completed: true },
+        { title: "no id" },
+        { id: "b" },
+        "string",
+        { id: "c", title: "kept" },
+      ]).map((t) => t.id)
+    ).toEqual(["c"]);
+  });
+});
+
+describe("herbal titles", () => {
+  it("knows a herbal title", () => {
+    expect(isHerbalTitle("🌿🍵Herbal Med Ann Lee")).toBe(true);
+    expect(isHerbalTitle("herbal  med - Ann")).toBe(true);
+    expect(isHerbalTitle("  Herbal Medicine Ann")).toBe(true);
+    expect(isHerbalTitle("Sign Intake Note")).toBe(false);
+    expect(isHerbalTitle("Order herbal med")).toBe(false);
+  });
+
+  it("takes the name from it", () => {
+    expect(nameFromHerbalTitle("🌿🍵Herbal Med Ann Lee")).toBe("Ann Lee");
+    expect(nameFromHerbalTitle("Herbal Medicine: Ann Lee")).toBe("Ann Lee");
+    expect(nameFromHerbalTitle("herbal med - Ann")).toBe("Ann");
+    expect(nameFromHerbalTitle("Herbal Med")).toBeNull();
+  });
+});
+
+describe("lines of a herbal note", () => {
+  it("reads the due day", () => {
+    expect(dueFromNote(SPEC_NOTE)).toBe("2026-12-07");
+    expect(dueFromNote("Due 12/12/2026")).toBe("2026-12-12");
+    expect(dueFromNote("due: 1/5/27")).toBe("2027-01-05");
+    for (const note of [
+      "Due: 02/30/26",
+      "Due: 13/01/26",
+      "Due: soon",
+      "Balance due: $50",
+      "Balance: $100",
+    ]) {
+      expect(dueFromNote(note), note).toBeNull();
+    }
+  });
+
+  it("reads the day ordered", () => {
+    expect(orderedFromNote(SPEC_NOTE)).toBe("2026-12-01");
+    expect(orderedFromNote("Date Ordered 12/12/2026")).toBe("2026-12-12");
+    expect(orderedFromNote("date ordered: 1/5/27")).toBe("2027-01-05");
+    expect(orderedFromNote("Date Ordered: 02/30/26")).toBeNull();
+    expect(orderedFromNote("Date Ordered: 13/01/26")).toBeNull();
+    expect(orderedFromNote("Date Ordered: soon")).toBeNull();
+    expect(orderedFromNote("Due: MON 12/07/26")).toBeNull();
+  });
+
+  it("reads the balance in cents", () => {
+    expect(balanceFromNote("Balance: $120")).toBe(12000);
+    expect(balanceFromNote("Balance: $0")).toBe(0);
+    expect(balanceFromNote("Balance: 45.50")).toBe(4550);
+    expect(balanceFromNote(SPEC_NOTE)).toBe(10000);
+    expect(balanceFromNote("Balance: $1,000")).toBeNull();
+    expect(balanceFromNote("Balance: $50-100")).toBeNull();
+    expect(balanceFromNote("Balance: paid")).toBeNull();
+  });
+});
+
+describe("herbalOrders", () => {
+  const TODAY = "2026-12-07";
+  const task = (over: Partial<OpenTask>): OpenTask => ({
+    id: "t",
+    title: "🌿🍵Herbal Med Ann Lee",
+    note: null,
+    dueDate: null,
+    createdAt: null,
+    pbClientId: null,
+    pbName: null,
+    ...over,
+  });
+  const patients: KnownPatient[] = [
+    { id: "p1", first_name: "Annie", last_name: "Lee", pb_client_id: "pb1" },
+  ];
+
+  it("leaves out other tasks, sorts by due day and counts days", () => {
+    const orders = herbalOrders(
+      [
+        task({ id: "none" }),
+        task({ id: "future", note: "Due: 12/09/26" }),
+        task({ id: "other", title: "Sign Intake Note", note: "Due: 12/01/26" }),
+        task({ id: "today", note: "Due: 12/07/26" }),
+        task({ id: "over", note: "Due: 12/04/26" }),
+      ],
+      patients,
+      new Set(),
+      TODAY
+    );
+    expect(orders.map((o) => o.id)).toEqual([
+      "over",
+      "today",
+      "future",
+      "none",
+    ]);
+    expect(orders.map((o) => o.dueInDays)).toEqual([-3, 0, 2, null]);
+    expect(orders.map((o) => o.due)).toEqual([
+      "2026-12-04",
+      "2026-12-07",
+      "2026-12-09",
+      null,
+    ]);
+  });
+
+  it("counts days across a month and a clock change", () => {
+    const [o] = herbalOrders(
+      [task({ note: "Due: 03/09/27" })],
+      [],
+      new Set(),
+      "2027-03-06"
+    );
+    expect(o.dueInDays).toBe(3);
+  });
+
+  it("shows what is owed only when it is more than nothing", () => {
+    const [a, b, c] = herbalOrders(
+      [
+        task({ id: "a", note: "Balance: $120\nDue: 12/01/26" }),
+        task({ id: "b", note: "Balance: $0\nDue: 12/02/26" }),
+        task({ id: "c", note: "Due: 12/03/26" }),
+      ],
+      [],
+      new Set(),
+      TODAY
+    );
+    expect(a.owesCents).toBe(12000);
+    expect(b.owesCents).toBeNull();
+    expect(c.owesCents).toBeNull();
+  });
+
+  it("falls back to the task's own due date, read as a clinic day", () => {
+    const [o] = herbalOrders(
+      [task({ dueDate: "2026-12-08T02:00:00Z" })],
+      [],
+      new Set(),
+      TODAY
+    );
+    expect(o.due).toBe("2026-12-07");
+    expect(o.dueInDays).toBe(0);
+    const [n] = herbalOrders(
+      [task({ dueDate: "2026-12-08T02:00:00Z", note: "Due: 12/20/26" })],
+      [],
+      new Set(),
+      TODAY
+    );
+    expect(n.due).toBe("2026-12-20");
+  });
+
+  it("names the patient in the pinned order", () => {
+    const names = herbalOrders(
+      [
+        task({ id: "1", pbClientId: "pb1", pbName: "Ann Lee" }),
+        task({ id: "2", pbClientId: "pb9", pbName: "Ann Lee PB" }),
+        task({ id: "3", pbClientId: "pb9" }),
+        task({ id: "4", title: "Herbal Med" }),
+      ],
+      patients,
+      new Set(),
+      TODAY
+    );
+    const byId = Object.fromEntries(names.map((o) => [o.id, o]));
+    expect(byId["1"].name).toBe("Annie Lee");
+    expect(byId["1"].patientId).toBe("p1");
+    expect(byId["2"].name).toBe("Ann Lee PB");
+    expect(byId["2"].patientId).toBeNull();
+    expect(byId["3"].name).toBe("Ann Lee");
+    expect(byId["4"].name).toBe("Name not available");
+  });
+
+  it("breaks ties by creation then id, and marks signed receipts", () => {
+    const orders = herbalOrders(
+      [
+        task({ id: "b", createdAt: "2026-12-02T00:00:00Z" }),
+        task({ id: "z", createdAt: "2026-12-01T00:00:00Z" }),
+        task({ id: "a", createdAt: "2026-12-02T00:00:00Z" }),
+      ],
+      [],
+      new Set(["z"]),
+      TODAY
+    );
+    expect(orders.map((o) => o.id)).toEqual(["z", "a", "b"]);
+    expect(orders.map((o) => o.receiptSigned)).toEqual([true, false, false]);
+  });
+
+  it("keeps the note as it is", () => {
+    const [o] = herbalOrders([task({ note: SPEC_NOTE })], [], new Set(), TODAY);
+    expect(o.note).toBe(SPEC_NOTE);
+  });
+});
+
+describe("orderDay", () => {
+  const base: OpenTask = {
+    id: "t",
+    title: "Herbal Med",
+    note: null,
+    dueDate: null,
+    createdAt: null,
+    pbClientId: null,
+    pbName: null,
+  };
+  it("is the ordered day, else the clinic day of creation, else null", () => {
+    expect(orderDay({ ...base, note: SPEC_NOTE })).toBe("2026-12-01");
+    expect(
+      orderDay({ ...base, note: "x", createdAt: "2026-12-02T03:00:00Z" })
+    ).toBe("2026-12-01");
+    expect(orderDay(base)).toBeNull();
+  });
+});
+
+describe("form requests", () => {
+  it("copies only what it names", () => {
+    const seen = parsePbFormRequests([
+      {
+        form: { name: "Intake", secret: "SENTINEL" },
+        completed: true,
+        dateCompleted: "2026-12-08T02:00:00Z",
+        completedForm: { answers: "SENTINEL" },
+        review: "SENTINEL",
+      },
+      { completed: false },
+    ]);
+    expect(JSON.stringify(seen)).not.toMatch(/SENTINEL/);
+    expect(seen).toEqual([
+      { formName: "Intake", completed: true, completedDay: "2026-12-07" },
+      { formName: null, completed: false, completedDay: null },
+    ]);
+  });
+
+  it("is unreadable when anything is odd", () => {
+    expect(parsePbFormRequests("x")).toBeNull();
+    expect(parsePbFormRequests([{ completed: "yes" }])).toBeNull();
+    expect(
+      parsePbFormRequests([{ completed: true }, { completed: "yes" }])
+    ).toBeNull();
+    expect(parsePbFormRequests(["x"])).toBeNull();
+    expect(parsePbFormRequests([])).toEqual([]);
+  });
+
+  it("knows a receipt", () => {
+    expect(isHerbalReceipt("Herbal Medicine Receipt")).toBe(true);
+    expect(isHerbalReceipt("Intake")).toBe(false);
+    expect(isHerbalReceipt(null)).toBe(false);
+  });
+
+  it("answers about the forms", () => {
+    const f = (formName: string | null, completed: boolean) => ({
+      formName,
+      completed,
+      completedDay: null,
+    });
+    expect(formsAnswer([f("Intake", true), f("Consent", true)])).toEqual({
+      status: "complete",
+    });
+    expect(formsAnswer([f("Intake", true), f("Consent", false)])).toEqual({
+      status: "missing",
+      forms: ["Consent"],
+    });
+    expect(
+      formsAnswer([f("Consent", false), f(null, false), f("Consent", false)])
+    ).toEqual({ status: "missing", forms: ["Consent", "Untitled form"] });
+    expect(formsAnswer([f("Herbal Medicine Receipt", false)])).toEqual({
+      status: "none_sent",
+    });
+    expect(formsAnswer([])).toEqual({ status: "none_sent" });
+    expect(formsAnswer(null)).toEqual({ status: "unknown" });
+  });
+
+  it("knows whether a receipt was signed since a day", () => {
+    const receipt = (completed: boolean, completedDay: string | null) => ({
+      formName: "Herbal Medicine Receipt",
+      completed,
+      completedDay,
+    });
+    expect(
+      receiptSignedSince([receipt(true, "2026-12-07")], "2026-12-07")
+    ).toBe(true);
+    expect(
+      receiptSignedSince([receipt(true, "2026-12-06")], "2026-12-07")
+    ).toBe(false);
+    expect(receiptSignedSince([receipt(false, null)], "2026-12-07")).toBe(
+      false
+    );
+    expect(receiptSignedSince([receipt(true, "2026-12-07")], null)).toBe(false);
+    expect(receiptSignedSince(null, "2026-12-07")).toBe(false);
+    expect(
+      receiptSignedSince(
+        [{ formName: "Intake", completed: true, completedDay: "2026-12-07" }],
+        "2026-12-07"
+      )
+    ).toBe(false);
+  });
+});
+
+describe("glanceOf", () => {
+  const appt = (id: string, at: string, practitioner: string | null) =>
+    ({
+      id,
+      at,
+      pbClientId: null,
+      pbName: null,
+      service: null,
+      practitioner,
+      feeCents: null,
+      paymentStatus: null,
+      noShow: false,
+      internalNotes: [],
+      bookingNote: null,
+    }) satisfies DayAppointment;
+
+  it("counts the day", () => {
+    expect(
+      glanceOf([
+        appt("1", "2026-12-07T17:00:00.000Z", "Dr. Park"),
+        appt("2", "2026-12-07T16:00:00.000Z", "Dr. Ryu"),
+        appt("3", "2026-12-07T22:00:00.000Z", "Dr. Ryu"),
+        appt("4", "2026-12-07T19:00:00.000Z", null),
+      ])
+    ).toEqual({
+      count: 4,
+      firstAt: "2026-12-07T16:00:00.000Z",
+      lastAt: "2026-12-07T22:00:00.000Z",
+      byPractitioner: [
+        { name: "Dr. Ryu", count: 2 },
+        { name: "Dr. Park", count: 1 },
+      ],
+    });
+  });
+
+  it("is empty on an empty day", () => {
+    expect(glanceOf([])).toEqual({
+      count: 0,
+      firstAt: null,
+      lastAt: null,
+      byPractitioner: [],
+    });
+  });
+});
+
+describe("cleanGoalText", () => {
+  it("cleans text", () => {
+    expect(cleanGoalText("  hello  ")).toBe("hello");
+    expect(cleanGoalText("a  \r\nb\t\n c")).toBe("a\nb\n c");
+    expect(cleanGoalText("a\u0007b\u0000")).toBe("ab");
+    expect(cleanGoalText("  ")).toBe("");
+  });
+  it("refuses what is too long or not text", () => {
+    expect(cleanGoalText("x".repeat(GOAL_MAX))).toBe("x".repeat(GOAL_MAX));
+    expect(cleanGoalText("x".repeat(GOAL_MAX + 1))).toBeNull();
+    expect(cleanGoalText(42)).toBeNull();
+    expect(cleanGoalText(null)).toBeNull();
+  });
+});
+
+describe("goalIsStale", () => {
+  // Monday 2026-12-07, 18:30 in the clinic.
+  const NOW = Date.parse("2026-12-08T02:30:00Z");
+  it("day", () => {
+    expect(goalIsStale("day", "2026-12-07T16:00:00Z", NOW)).toBe(false);
+    expect(goalIsStale("day", "2026-12-07T06:00:00Z", NOW)).toBe(true);
+  });
+  it("week runs Monday to Sunday", () => {
+    // Sunday 2026-12-06 clinic time.
+    expect(goalIsStale("week", "2026-12-07T06:00:00Z", NOW)).toBe(true);
+    // Monday 2026-12-07 clinic time.
+    expect(goalIsStale("week", "2026-12-07T16:00:00Z", NOW)).toBe(false);
+    expect(goalIsStale("week", "2026-12-07T09:00:00Z", NOW)).toBe(false);
+  });
+  it("month", () => {
+    // Nov 30 clinic time.
+    expect(goalIsStale("month", "2026-12-01T05:00:00Z", NOW)).toBe(true);
+    expect(goalIsStale("month", "2026-12-01T09:00:00Z", NOW)).toBe(false);
+  });
+  it("never changed or unreadable is not stale", () => {
+    for (const p of ["day", "week", "month"] as const) {
+      expect(goalIsStale(p, null, NOW)).toBe(false);
+      expect(goalIsStale(p, "garbage", NOW)).toBe(false);
+    }
+  });
+});
+
+describe("the copies agree", () => {
+  const require = createRequire(import.meta.url);
+  const lib = require("../../scripts/pb-brief-shape-lib.js") as Record<
+    string,
+    RegExp
+  >;
+  const NAMES = [
+    "HERBAL_TITLE_PATTERN",
+    "INITIAL_VISIT_PATTERN",
+    "RECEIPT_FORM_PATTERN",
+    "VISIT_COUNT_PATTERN",
+    "DUE_LINE_PATTERN",
+    "ORDERED_LINE_PATTERN",
+    "BALANCE_LINE_PATTERN",
+  ];
+  const literal = (file: string, name: string) => {
+    const source = readFileSync(new URL(file, import.meta.url), "utf8");
+    return new RegExp(`const ${name} =\\s*(\\/.+\\/[a-z]*);`).exec(source)?.[1];
+  };
+  for (const name of NAMES) {
+    it(`holds ${name} character for character`, () => {
+      const ours = literal("./brief.ts", name);
+      expect(ours).toBeDefined();
+      expect(literal("../../scripts/pb-brief-shape-lib.js", name)).toBe(ours);
+      expect(String(lib[name])).toBe(ours);
+    });
+  }
+});
