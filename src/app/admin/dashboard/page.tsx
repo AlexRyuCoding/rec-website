@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useSession } from "next-auth/react";
 import {
+  CalendarDays,
   ClipboardList,
   KeyRound,
   LogOut,
@@ -17,6 +18,7 @@ import { buttonClass } from "../ui/styles";
 import ThemeSwitch from "../ui/ThemeSwitch";
 import { useStaffTheme } from "../ui/use-staff-theme";
 import { useThumb } from "../ui/use-thumb";
+import AppointmentsPanel from "./AppointmentsPanel";
 import AuditPanel, { LogPatient } from "./AuditPanel";
 import CheckinsPanel from "./CheckinsPanel";
 import MusicPanel from "./MusicPanel";
@@ -25,21 +27,25 @@ import { signOutOfDashboard } from "./DashboardLock";
 import ScreensPanel from "./ScreensPanel";
 import SyncPanel from "./SyncPanel";
 
-// The staff dashboard. Three tabs:
+// The staff dashboard. Five tabs:
 // - Check-ins: today (or any range) — who is here, where each visit
 //   stands, how long patients waited (CheckinsPanel)
+// - Appointments: one clinic day's appointments from Practice Better —
+//   fee, paid, insurance on file, internal notes (AppointmentsPanel)
 // - Patients: find a patient, check them in, reset a PIN (PatientsPanel)
 // - Setup: things done once or rarely — paired screens and kiosks, the
 //   waiting-room music, the Practice Better sync
 // - Log: who signed in, and what staff did with patient information
 //   (AuditPanel)
 //
-// The first two are what the front desk uses all day, so they stay
-// loaded: switching tabs must not lose a half-typed search. Setup and Log
-// load the first time they are opened.
-type Tab = "checkins" | "patients" | "setup" | "log";
+// Check-ins and Patients are what the front desk uses all day, so they
+// stay loaded: switching tabs must not lose a half-typed search.
+// Appointments, Setup and Log load the first time they are opened, and
+// then stay (Appointments stops refreshing while another tab shows).
+type Tab = "checkins" | "appointments" | "patients" | "setup" | "log";
 const TABS: [Tab, string, typeof Users][] = [
   ["checkins", "Check-ins", ClipboardList],
+  ["appointments", "Appointments", CalendarDays],
   ["patients", "Patients", Users],
   ["setup", "Setup", SlidersHorizontal],
   ["log", "Log", ScrollText],
@@ -50,12 +56,17 @@ const TABS: [Tab, string, typeof Users][] = [
 // src/app/admin/staff-theme.css with the pieces in src/app/admin/ui/.
 
 // The tab the address asks for: ?tab=patients (the rooms board's "Check
-// in a patient"), ?tab=setup, or the way back from connecting Spotify
-// (?spotify=…#music), which belongs to Setup.
+// in a patient"), ?tab=appointments, ?tab=setup, ?tab=log, or the way
+// back from connecting Spotify (?spotify=…#music), which belongs to Setup.
 function tabFromAddress(): Tab {
   const params = new URLSearchParams(window.location.search);
   const asked = params.get("tab");
-  if (asked === "patients" || asked === "setup" || asked === "log") {
+  if (
+    asked === "appointments" ||
+    asked === "patients" ||
+    asked === "setup" ||
+    asked === "log"
+  ) {
     return asked;
   }
   return params.has("spotify") ? "setup" : "checkins";
@@ -63,6 +74,7 @@ function tabFromAddress(): Tab {
 
 export default function AdminDashboard() {
   const [tab, setTab] = useState<Tab>("checkins");
+  const [appointmentsOpened, setAppointmentsOpened] = useState(false);
   const [setupOpened, setSetupOpened] = useState(false);
   const [logOpened, setLogOpened] = useState(false);
   // The patient the Log tab is narrowed to ("Log" on a search result).
@@ -87,6 +99,7 @@ export default function AdminDashboard() {
     const asked = tabFromAddress();
     setTab(asked);
     if (asked === "patients") setFocusSearch(true);
+    if (asked === "appointments") setAppointmentsOpened(true);
     if (asked === "setup") setSetupOpened(true);
     if (asked === "log") setLogOpened(true);
   }, []);
@@ -103,6 +116,7 @@ export default function AdminDashboard() {
   const open = (next: Tab) => {
     setEntered(true);
     setTab(next);
+    if (next === "appointments") setAppointmentsOpened(true);
     if (next === "setup") setSetupOpened(true);
     if (next === "log") setLogOpened(true);
     // Keep the tab in the address, so a reload comes back to it.
@@ -123,7 +137,7 @@ export default function AdminDashboard() {
   // back into the sign-in cookie.
   const staffEmail = useSession().data?.user?.email ?? "";
 
-  // The four panels stay in the page, hidden or shown; each brings its own
+  // The five panels stay in the page, hidden or shown; each brings its own
   // surfaces (the page behind them is a photograph). No display class
   // here (flex, grid…): it would override the `hidden` attribute and show
   // every tab at once.
@@ -205,6 +219,17 @@ export default function AdminDashboard() {
           className={panel}
         >
           <CheckinsPanel active={tab === "checkins"} />
+        </div>
+        <div
+          role="tabpanel"
+          id="panel-appointments"
+          aria-labelledby="tab-appointments"
+          hidden={tab !== "appointments"}
+          className={panel}
+        >
+          {appointmentsOpened && (
+            <AppointmentsPanel active={tab === "appointments"} />
+          )}
         </div>
         <div
           role="tabpanel"
