@@ -14,6 +14,11 @@ describe("staff actions", () => {
     }
   });
 
+  it("viewing the appointments list is a kind of activity of its own", () => {
+    expect(ACTION_LABELS.appointments_view).toBe("Viewed appointments");
+    expect(isStaffAction("appointments_view")).toBe(true);
+  });
+
   it("recognises only known actions", () => {
     expect(isStaffAction("pin_reset")).toBe(true);
     expect(isStaffAction("something_else")).toBe(false);
