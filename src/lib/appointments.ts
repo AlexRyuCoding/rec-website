@@ -68,12 +68,27 @@ function feeCentsOf(fee: unknown): number | null {
 
 const PAYMENT_STATUSES: readonly string[] = ["unpaid", "partial", "paid"];
 
+// The payment status, trimmed and in any capitals ("Paid", " paid "); any
+// other word is null, not a guess.
+function paymentStatusOf(value: unknown): PaymentStatus | null {
+  if (typeof value !== "string") return null;
+  const word = value.trim().toLowerCase();
+  return PAYMENT_STATUSES.includes(word) ? (word as PaymentStatus) : null;
+}
+
+// The confirmation status trimmed and lower-cased ("" when it is not a
+// word). A no-show is "noshow" once spaces, hyphens and underscores are
+// also gone ("No Show", "no-show", "no_show").
+const confirmationOf = (value: unknown): string =>
+  typeof value === "string" ? value.trim().toLowerCase() : "";
+
 // Practice Better's list of sessions, read defensively: it is someone
 // else's data, and a field that is missing or of another type loses that
 // one field, never the row. Dropped (and not counted): no id, no start
 // time, an unreadable one, or a start on another clinic day than `dayYmd`
-// in the clinic's timezone. Cancelled sessions of the day are left out and
-// counted, so the page can say how many there were.
+// in the clinic's timezone. Cancelled sessions of the day (`cancelled`, or
+// a confirmation status "cancelled" / "canceled") are left out and counted,
+// so the page can say how many there were.
 export function parsePbAppointments(
   items: unknown,
   dayYmd: string
@@ -89,7 +104,12 @@ export function parsePbAppointments(
     if (!id || !at) continue;
     const startMs = Date.parse(at);
     if (Number.isNaN(startMs) || clinicDay(startMs) !== dayYmd) continue;
-    if (item.cancelled === true) {
+    const confirmation = confirmationOf(item.confirmationStatus);
+    if (
+      item.cancelled === true ||
+      confirmation === "cancelled" ||
+      confirmation === "canceled"
+    ) {
       cancelled++;
       continue;
     }
@@ -104,7 +124,6 @@ export function parsePbAppointments(
       .map((entry) => noteText(asObject(entry)?.notes))
       .filter((note): note is string => note !== null)
       .reverse();
-    const status = item.paymentStatus;
 
     appointments.push({
       id,
@@ -114,11 +133,8 @@ export function parsePbAppointments(
       service: text(asObject(item.service)?.name),
       practitioner: fullName(asObject(asObject(item.consultant)?.profile)),
       feeCents: feeCentsOf(item.fee),
-      paymentStatus:
-        typeof status === "string" && PAYMENT_STATUSES.includes(status)
-          ? (status as PaymentStatus)
-          : null,
-      noShow: item.confirmationStatus === "noshow",
+      paymentStatus: paymentStatusOf(item.paymentStatus),
+      noShow: confirmation.replace(/[\s_-]/g, "") === "noshow",
       internalNotes,
       bookingNote: noteText(item.notes),
     });
@@ -132,17 +148,19 @@ export function parsePbAppointments(
 // A note as plain lines. Practice Better's notes are small HTML pieces
 // ("<p>COPAY $10</p>"): block ends become line breaks, other tags go, and
 // the entities are decoded AFTER the tags are removed so "&lt;3" stays
-// text. Never shortened — a note is read whole.
+// text. Only a real tag goes — "<", an optional "/", a LETTER, then no
+// "<" or ">" up to ">" — so a typed "BP <120 ... >150" or "a -> b" stays
+// as written. Never shortened — a note is read whole.
 export function noteText(raw: unknown): string | null {
   if (typeof raw !== "string") return null;
   const plain = raw
     .replace(/<br\s*\/?>|<\/(?:p|div|li)>/gi, "\n")
-    .replace(/<[^>]*>/g, "")
-    .replace(/&nbsp;/g, " ")
+    .replace(/<\/?[a-z][^<>]*>/gi, "")
+    .replace(/&nbsp;|&#160;/g, " ")
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
     .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
+    .replace(/&#39;|&apos;|&#x27;/gi, "'")
     .replace(/&amp;/g, "&")
     .replace(/\r\n?/g, "\n")
     .split("\n")
@@ -154,10 +172,13 @@ export function noteText(raw: unknown): string | null {
 }
 
 // The first amount after "copay" / "co-pay" / "co pay", any capitals. A
-// copy of COPAY_PATTERN in scripts/pb-shape-lib.js (a script cannot import
-// from src); appointments.test.ts holds the two together.
+// comma or a period may follow it ("COPAY $10, Visit 4/5"); a percentage,
+// a fraction, a date or a thousands separator is not a co-pay ("copay
+// 20%", "COPAY 12/10/2026", "$1,000"), and then none is found. A copy of
+// COPAY_PATTERN in scripts/pb-shape-lib.js (a script cannot import from
+// src); appointments.test.ts holds the two together.
 const COPAY_PATTERN =
-  /\bco[\s-]?pay(?:ment)?s?\b\s*[:=-]?\s*\$?\s*(\d{1,5}(?:\.\d{1,2})?)(?![\d,])/i;
+  /\bco[\s-]?pay(?:ment)?s?\b\s*[:=-]?\s*\$?\s*(\d{1,5}(?:\.\d{1,2})?)(?![\d%]|,\d|\/\d)/i;
 
 // The co-pay a note names, in cents; null when it names none ("copay
 // waived", "COPAY: N/A").
@@ -202,19 +223,35 @@ export function isInsuranceService(name: string | null): boolean {
   return typeof name === "string" && /^\s*insurance\b/i.test(name);
 }
 
-// Insurance as one client record (fetched by itself) says it. A record that
-// has a profile but no policies means "none on file"; a reply with no
-// profile at all says nothing, and that is null — not "none".
+// Insurance as one client record (fetched by itself) says it. "None on
+// file" only when the record has a profile and its healthInsuranceProfile
+// is absent or null, or holds no policies (absent, null or []). "On file"
+// only when the policies are a list with at least one object in it. Any
+// other shape — a profile or a list of another type, a list of no objects,
+// no profile at all — says nothing, and that is null: never "none".
 export function insuranceFromRecord(record: unknown): InsuranceFound | null {
+  const none = { onFile: false, payer: null };
   const profile = asObject(asObject(record)?.profile);
   if (!profile) return null;
-  const policies = asObject(profile.healthInsuranceProfile)?.policies;
-  if (!Array.isArray(policies) || policies.length === 0) {
-    return { onFile: false, payer: null };
-  }
-  const payers = policies
-    .map((p) => text(asObject(asObject(p)?.payer)?.name))
-    .filter((name): name is string => name !== null);
+  const insurance = profile.healthInsuranceProfile;
+  if (insurance === undefined || insurance === null) return none;
+  const profileOfInsurance = asObject(insurance);
+  if (!profileOfInsurance) return null;
+  const policies = profileOfInsurance.policies;
+  if (policies === undefined || policies === null) return none;
+  if (!Array.isArray(policies)) return null;
+  if (policies.length === 0) return none;
+  const found = policies
+    .map((p) => asObject(p))
+    .filter((p): p is Record<string, unknown> => p !== undefined);
+  if (found.length === 0) return null;
+  const payers = [
+    ...new Set(
+      found
+        .map((p) => text(asObject(p.payer)?.name))
+        .filter((name): name is string => name !== null)
+    ),
+  ];
   return { onFile: true, payer: payers.length ? payers.join(", ") : null };
 }
 
@@ -246,7 +283,9 @@ export interface KnownPatient {
   pb_client_id: string | null;
 }
 
-// The list's rows, one per appointment (a patient seen twice has two).
+// The list's rows, one per appointment (a patient seen twice has two). A
+// group session has no fee of its own to show ("—"), whatever Practice
+// Better sent.
 // `insurance` is keyed by Practice Better client id; a patient booked into
 // an insurance service with no entry there is "unknown" — we did not find
 // out, which is not the same as "none on file".
@@ -274,7 +313,9 @@ export function appointmentRows(
       group,
       service: a.service,
       practitioner: a.practitioner,
-      fee: feeShown(a.feeCents, a.internalNotes),
+      fee: group
+        ? { cents: null, fromNote: false }
+        : feeShown(a.feeCents, a.internalNotes),
       paymentStatus: a.paymentStatus,
       noShow: a.noShow,
       insurance: !isInsuranceService(a.service)

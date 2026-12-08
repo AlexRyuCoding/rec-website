@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { describe, expect, it } from "vitest";
 import { CLINIC_TZ } from "./clinic-time";
@@ -171,6 +172,57 @@ describe("parsePbAppointments", () => {
     expect(appointments[0].noShow).toBe(true);
   });
 
+  it("reads a no-show however the status is written", () => {
+    for (const status of [
+      "noshow",
+      "no-show",
+      "No Show",
+      "no_show",
+      " NOSHOW ",
+    ]) {
+      const { appointments } = parsePbAppointments(
+        [session({ confirmationStatus: status })],
+        DAY
+      );
+      expect(appointments[0].noShow, status).toBe(true);
+    }
+    for (const status of ["confirmed", "show", "no", 5, null]) {
+      const { appointments } = parsePbAppointments(
+        [session({ confirmationStatus: status })],
+        DAY
+      );
+      expect(appointments[0].noShow, String(status)).toBe(false);
+    }
+  });
+
+  it("leaves out and counts a session whose status says cancelled", () => {
+    const out = parsePbAppointments(
+      [
+        session({ id: "a", confirmationStatus: "cancelled" }),
+        session({ id: "b", confirmationStatus: " Canceled " }),
+        session({ id: "c", confirmationStatus: "CANCELLED", cancelled: false }),
+        session({ id: "d", confirmationStatus: "confirmed" }),
+        session({ id: "e", cancelled: true, confirmationStatus: "confirmed" }),
+      ],
+      DAY
+    );
+    expect(out.cancelled).toBe(4);
+    expect(out.appointments.map((a) => a.id)).toEqual(["d"]);
+  });
+
+  it("reads the payment status trimmed and in any capitals", () => {
+    const status = (value: unknown) =>
+      parsePbAppointments([session({ paymentStatus: value })], DAY)
+        .appointments[0].paymentStatus;
+    expect(status("Paid")).toBe("paid");
+    expect(status(" paid ")).toBe("paid");
+    expect(status("UNPAID")).toBe("unpaid");
+    expect(status(" Partial")).toBe("partial");
+    for (const odd of ["comped", "paid in full", "", 1, null, undefined]) {
+      expect(status(odd), String(odd)).toBeNull();
+    }
+  });
+
   it("keeps a session with no client record as a group session", () => {
     const { appointments } = parsePbAppointments(
       [session({ clientRecord: undefined })],
@@ -262,6 +314,28 @@ describe("noteText", () => {
     const long = "x".repeat(5000);
     expect(noteText(long)).toBe(long);
   });
+  it("keeps typed angle brackets that are not tags", () => {
+    expect(noteText("BP <120, copay $20, weight >150")).toBe(
+      "BP <120, copay $20, weight >150"
+    );
+    expect(copayFromNote(noteText("BP <120, copay $20, weight >150")!)).toBe(
+      2000
+    );
+    expect(noteText("a -> b")).toBe("a -> b");
+    expect(noteText("x < y and y > z")).toBe("x < y and y > z");
+  });
+  it("still removes real tags, opening block tags making no extra lines", () => {
+    expect(noteText("<div>a</div><div>b</div>")).toBe("a\nb");
+    expect(noteText("<li>a</li><li>b</li>")).toBe("a\nb");
+    expect(noteText('<span class="x">a</span> <B>b</B>')).toBe("a b");
+    expect(noteText("a<br/>b<BR />c")).toBe("a\nb\nc");
+  });
+  it("decodes the apostrophe and the numbered no-break space", () => {
+    expect(noteText("it&apos;s")).toBe("it's");
+    expect(noteText("it&#x27;s")).toBe("it's");
+    expect(noteText("it&#39;s")).toBe("it's");
+    expect(noteText("a&#160;b")).toBe("a b");
+  });
 });
 
 const COPAY_CASES: [string, number | null][] = [
@@ -274,6 +348,14 @@ const COPAY_CASES: [string, number | null][] = [
   ["Visit 4/5", null],
   ["COPAY: N/A", null],
   ["", null],
+  ["COPAY $10, Visit 4/5", 1000],
+  ["Copay $10.", 1000],
+  ["COPAY $10 | Visit 4/5", 1000],
+  ["copay 20%", null],
+  ["copay 4/5 visits", null],
+  ["COPAY 12/10/2026", null],
+  ["COPAY $1,000", null],
+  ["COPAY $ 20", 2000],
 ];
 const INSURANCE_CASES: [string | null, boolean][] = [
   ["Insurance 🏥 Follow Up Visit", true],
@@ -314,6 +396,18 @@ describe("agreement with the shape check script", () => {
       expect(lib.isInsuranceServiceName(name), String(name)).toBe(yes);
       expect(isInsuranceService(name), String(name)).toBe(yes);
     }
+  });
+
+  it("holds the co-pay pattern character for character", () => {
+    const literal = (file: string) => {
+      const source = readFileSync(new URL(file, import.meta.url), "utf8");
+      const m = /const COPAY_PATTERN =\s*(\/.+\/[a-z]*);/.exec(source);
+      return m?.[1];
+    };
+    const ours = literal("./appointments.ts");
+    expect(ours).toBeDefined();
+    expect(literal("../../scripts/pb-shape-lib.js")).toBe(ours);
+    expect(String(lib.COPAY_PATTERN)).toBe(ours);
   });
 });
 
@@ -395,6 +489,45 @@ describe("insuranceFromRecord", () => {
       expect(insuranceFromRecord(rec)).toBeNull();
     }
   });
+  it("answers null, not none, for a field of the wrong type", () => {
+    for (const rec of [
+      { profile: { healthInsuranceProfile: "x" } },
+      { profile: { healthInsuranceProfile: 5 } },
+      { profile: { healthInsuranceProfile: [] } },
+      withPolicies("x"),
+      withPolicies({}),
+      withPolicies(3),
+    ]) {
+      expect(insuranceFromRecord(rec), JSON.stringify(rec)).toBeNull();
+    }
+  });
+  it("counts only policies that are objects", () => {
+    for (const policies of [[null], ["x", 4], [[]], [null, "Aetna"]]) {
+      expect(
+        insuranceFromRecord(withPolicies(policies)),
+        JSON.stringify(policies)
+      ).toBeNull();
+    }
+    expect(
+      insuranceFromRecord(withPolicies([null, { payer: { name: "Aetna" } }]))
+    ).toEqual({ onFile: true, payer: "Aetna" });
+  });
+  it("says none when the profile has no policies key", () => {
+    expect(
+      insuranceFromRecord({ profile: { healthInsuranceProfile: {} } })
+    ).toEqual({ onFile: false, payer: null });
+  });
+  it("names each payer once", () => {
+    expect(
+      insuranceFromRecord(
+        withPolicies([
+          { payer: { name: "Aetna" } },
+          { payer: { name: "Aetna" } },
+          { payer: { name: "VSP" } },
+        ])
+      )
+    ).toEqual({ onFile: true, payer: "Aetna, VSP" });
+  });
 });
 
 describe("appointmentRows", () => {
@@ -443,6 +576,23 @@ describe("appointmentRows", () => {
         none
       )[0]
     ).toMatchObject({ name: "Group session", group: true, patientId: null });
+  });
+
+  it("shows no fee for a group session, whatever Practice Better sent", () => {
+    for (const over of [
+      { feeCents: 2500 },
+      { feeCents: 0, internalNotes: ["COPAY $10"] },
+      { feeCents: null },
+    ]) {
+      expect(
+        appointmentRows(
+          [appt({ pbClientId: null, pbName: null, ...over })],
+          [],
+          none
+        )[0].fee,
+        JSON.stringify(over)
+      ).toEqual({ cents: null, fromNote: false });
+    }
   });
 
   it("has insurance only for an insurance service", () => {

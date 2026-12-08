@@ -10,9 +10,11 @@
 //
 // Pure: no network, no process, no console.
 
-// The first amount after "copay" / "co-pay" / "co pay", any capitals.
+// The first amount after "copay" / "co-pay" / "co pay", any capitals. A
+// comma or a period may follow it; a percentage, a fraction, a date or a
+// thousands separator is not a co-pay, and then none is found.
 const COPAY_PATTERN =
-  /\bco[\s-]?pay(?:ment)?s?\b\s*[:=-]?\s*\$?\s*(\d{1,5}(?:\.\d{1,2})?)(?![\d,])/i;
+  /\bco[\s-]?pay(?:ment)?s?\b\s*[:=-]?\s*\$?\s*(\d{1,5}(?:\.\d{1,2})?)(?![\d%]|,\d|\/\d)/i;
 // An insurance service: the name begins with the word "Insurance".
 const isInsuranceServiceName = (name) =>
   typeof name === "string" && /^\s*insurance\b/i.test(name);
@@ -70,8 +72,9 @@ const entriesOf = (s) =>
     ? s.internalNotesHistory.filter(isObject)
     : [];
 
-// The app will read a co-pay from the booking note and from each history
-// entry's "notes" text, and nowhere else.
+// The app reads a co-pay only from each internal note's "notes" text (the
+// history entries), never from the booking note. This count also looks in
+// the booking note, to say whether co-pays are written there too.
 function noteHasCopay(session) {
   return [
     ...(typeof session.notes === "string" ? [session.notes] : []),

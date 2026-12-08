@@ -421,9 +421,25 @@ describe("COPAY_PATTERN", () => {
     expect(first("co-pay $0")).toBe("0");
     expect(first("co pay 25")).toBe("25");
   });
+  it("accepts a comma or a period after the amount, and a space after $", () => {
+    expect(first("COPAY $10, Visit 4/5")).toBe("10");
+    expect(first("Copay $10.")).toBe("10");
+    expect(first("COPAY $10 | Visit 4/5")).toBe("10");
+    expect(first("COPAY $ 20")).toBe("20");
+  });
   it("does not match without an amount", () => {
     for (const s of ["copay waived", "No copay", "Visit 4/5", "COPAY: N/A"]) {
       expect(COPAY_PATTERN.test(s)).toBe(false);
+    }
+  });
+  it("does not read a percentage, a fraction, a date or a thousands separator", () => {
+    for (const s of [
+      "copay 20%",
+      "copay 4/5 visits",
+      "COPAY 12/10/2026",
+      "COPAY $1,000",
+    ]) {
+      expect(COPAY_PATTERN.test(s), s).toBe(false);
     }
   });
 });
