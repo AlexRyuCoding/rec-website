@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase";
 import { recordStaffActionOnce } from "@/lib/audit-server";
-import { loadBrief } from "@/lib/brief-server";
+import { loadBrief, type BriefReply } from "@/lib/brief-server";
+import { stagedReply } from "@/lib/staged-reply";
 import { dashboardRoute } from "@/lib/staff-route";
 
 const noStore = { "Cache-Control": "no-store" };
@@ -20,31 +21,34 @@ const noStore = { "Cache-Control": "no-store" };
 export const GET = dashboardRoute(async (_req, { email: staffEmail }) => {
   const now = Date.now();
   const supabase = createServiceClient();
-  let loaded;
-  try {
-    loaded = await loadBrief(supabase, now);
-  } catch {
-    // A fixed line only: the error may carry what was being read.
-    console.error("brief load failed");
-    return NextResponse.json(
-      { error: "Database error" },
-      { status: 500, headers: noStore }
-    );
-  }
-
-  const { reply, patientIds } = loaded;
-  if (reply.today !== null || reply.herbal !== null) {
-    await recordStaffActionOnce(
-      supabase,
-      {
-        staffEmail,
-        action: "brief_view",
-        patientIds,
-        detail: reply.day,
-      },
-      now
-    );
-  }
-
-  return NextResponse.json(reply, { headers: noStore });
+  // The brief first, while the look-ups run; then the whole answer
+  // (staged-reply.ts). Any error comes before the first stage.
+  return stagedReply<BriefReply>(
+    async (early) => {
+      const { reply, patientIds } = await loadBrief(supabase, now, {
+        onPartial: early,
+      });
+      if (reply.today !== null || reply.herbal !== null) {
+        await recordStaffActionOnce(
+          supabase,
+          {
+            staffEmail,
+            action: "brief_view",
+            patientIds,
+            detail: reply.day,
+          },
+          now
+        );
+      }
+      return reply;
+    },
+    () => {
+      // A fixed line only: the error may carry what was being read.
+      console.error("brief load failed");
+      return NextResponse.json(
+        { error: "Database error" },
+        { status: 500, headers: noStore }
+      );
+    }
+  );
 });

@@ -47,7 +47,8 @@ export function unauthorized(): Response {
 // so that no single route can forget. (A redirect's headers are fixed
 // once it is made, hence the copy.)
 export function neverCached(res: Response): Response {
-  if (res.headers.get("cache-control") === "no-store") return res;
+  // "no-store, no-transform" (a staged reply, staged-reply.ts) is kept.
+  if (/\bno-store\b/.test(res.headers.get("cache-control") ?? "")) return res;
   try {
     res.headers.set("Cache-Control", "no-store");
     return res;

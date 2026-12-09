@@ -10,6 +10,7 @@ import { Printer, RefreshCw } from "lucide-react";
 import type { Goal } from "@/lib/brief-goals-server";
 import type { BriefPerson, BriefReply } from "@/lib/brief-server";
 import { leaveDashboard } from "@/lib/staff-login-redirect";
+import { readStages } from "@/lib/staged-reply";
 import Banner from "../ui/Banner";
 import Button from "../ui/Button";
 import Panel from "../ui/Panel";
@@ -26,6 +27,7 @@ import {
   formsLook,
   glanceTiles,
   mergeBrief,
+  settledBrief,
   newPatientsSummary,
   printedPatientIds,
   REFRESH_MS,
@@ -267,6 +269,16 @@ export default function BriefPanel({
   // Signed out or locked: nothing more is asked.
   const stoppedRef = useRef(false);
 
+  // A first stage left on screen when the rest never came: what was still
+  // being checked is "could not check", never a "checking" that stays.
+  const settleChecking = useCallback(() => {
+    const current = shownRef.current;
+    if (!current?.reply.checking) return;
+    const settled = { ...current, reply: settledBrief(current.reply) };
+    shownRef.current = settled;
+    setShown(settled);
+  }, []);
+
   const load = useCallback(async () => {
     if (stoppedRef.current) return;
     const request = ++requestRef.current;
@@ -279,26 +291,46 @@ export default function BriefPanel({
         leaveDashboard(res.status);
         return;
       }
-      const data = (await res.json().catch(() => ({}))) as Partial<
-        BriefReply & { error: string }
-      >;
-      if (request !== requestRef.current) return;
-      if (!res.ok || typeof data.day !== "string" || !("today" in data)) {
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as {
+          error?: string;
+        };
+        if (request !== requestRef.current) return;
         setFailure(
           data.error ? { ...NOT_LOADED, message: data.error } : NOT_LOADED
         );
         return;
       }
-      const merged = mergeBrief(shownRef.current, data as BriefReply);
-      if (merged === "failed") {
-        setFailure(PB_DOWN);
-        return;
+      // The brief may come in two stages: first with forms and insurance
+      // "checking", then whole (staged-reply.ts).
+      let whole = false as boolean;
+      let failed = false as boolean;
+      await readStages(res, (value) => {
+        if (request !== requestRef.current) return;
+        const data = value as Partial<BriefReply>;
+        if (typeof data.day !== "string" || !("today" in data)) return;
+        // A brief already on screen for this day stays until the whole
+        // answer is in: a refresh never turns it back to "checking".
+        if (data.checking && shownRef.current?.reply.day === data.day) return;
+        const merged = mergeBrief(shownRef.current, data as BriefReply);
+        if (merged === "failed") {
+          failed = true;
+          return;
+        }
+        whole = !data.checking;
+        shownRef.current = merged;
+        setShown(merged);
+        setFailure(null);
+      });
+      if (request !== requestRef.current) return;
+      if (failed) setFailure(PB_DOWN);
+      else if (!whole) {
+        settleChecking();
+        setFailure(NOT_LOADED);
       }
-      shownRef.current = merged;
-      setShown(merged);
-      setFailure(null);
     } catch {
       if (request !== requestRef.current) return;
+      settleChecking();
       setFailure(NOT_LOADED);
     } finally {
       if (request === requestRef.current) {
@@ -312,7 +344,7 @@ export default function BriefPanel({
         );
       }
     }
-  }, []);
+  }, [settleChecking]);
 
   // The first load, and on leaving the page: a reply that arrives
   // afterwards is dropped, and the rest timer goes.
@@ -357,7 +389,9 @@ export default function BriefPanel({
   // The row is sent and not waited for: the print is never held up or
   // stopped by it, and a refused row (signed out, locked) is left to the
   // page's next request to deal with.
-  const printable = active && shown !== null && goals !== undefined;
+  // Not while the look-ups are still running: the paper is the whole brief.
+  const printable =
+    active && shown !== null && !shown.reply.checking && goals !== undefined;
   useEffect(() => {
     if (!printable) return;
     const html = document.documentElement;
@@ -429,7 +463,7 @@ export default function BriefPanel({
           <Button
             variant="quiet"
             onClick={() => window.print()}
-            disabled={shown === null || goals === undefined}
+            disabled={!printable}
             aria-label="Print the brief"
           >
             <Printer aria-hidden className="size-4" />

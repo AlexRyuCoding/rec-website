@@ -7,6 +7,7 @@ import {
   INSURANCE_LOOKUPS_AT_ONCE,
   loadAppointments,
   PracticeBetterUnavailable,
+  type AppointmentsReply,
 } from "./appointments-server";
 import { fakeSupabase } from "./testing/fake-supabase";
 
@@ -207,6 +208,50 @@ describe("loadAppointments", () => {
       { status: "unknown", payer: null },
     ]);
     expect(spy).toHaveBeenCalledWith("PB insurance lookup failed");
+  });
+
+  it("hands over the list first, insurance still checking, then answers whole", async () => {
+    const db = fakeSupabase({ patients: [patient(1), patient(2)] });
+    const memo = createInsuranceMemo();
+    // pb-1's yes is remembered: known in the first stage already.
+    await loadAppointments(db.client, DAY, NOW, {
+      fetchDay: day([insurance("s1", "pb-1", "09:00")]),
+      fetchRecord: async () => withPolicy,
+      memo,
+    });
+    const first: AppointmentsReply[] = [];
+    const { reply } = await loadAppointments(db.client, DAY, NOW, {
+      fetchDay: day([
+        insurance("s1", "pb-1", "09:00"),
+        insurance("s2", "pb-2", "10:00"),
+      ]),
+      fetchRecord: async () => withNone,
+      memo,
+      onList: (r) => first.push(structuredClone(r)),
+    });
+    expect(first).toHaveLength(1);
+    expect(first[0].checking).toBe(true);
+    expect(first[0].rows.map((r) => r.insurance)).toEqual([
+      { status: "on_file", payer: "Aetna" },
+      { status: "checking", payer: null },
+    ]);
+    expect(reply.checking).toBeUndefined();
+    expect(reply.rows.map((r) => r.insurance?.status)).toEqual([
+      "on_file",
+      "none",
+    ]);
+  });
+
+  it("no first stage when there is nothing to look up", async () => {
+    const db = fakeSupabase({ patients: [patient(1)] });
+    const onList = vi.fn();
+    await loadAppointments(db.client, DAY, NOW, {
+      fetchDay: day([pbItem("s1", "pb-1", "09:00")]),
+      fetchRecord: async () => withPolicy,
+      memo: createInsuranceMemo(),
+      onList,
+    });
+    expect(onList).not.toHaveBeenCalled();
   });
 
   it("a record that says nothing is unknown, not none", async () => {

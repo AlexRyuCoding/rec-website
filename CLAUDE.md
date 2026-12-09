@@ -1038,6 +1038,8 @@ anyone on a last visit) before it is relied on.
     `onGoals` says undefined until the goals have answered (loaded or
     failed), and until then the Print button is disabled and
     `data-print` is not set, so a print never drops the goals silently.
+    It waits for the WHOLE brief too: not while the first stage (below,
+    "In two stages") is on screen.
   - It prints what is on the screen at that moment and nothing else
     (builder's call): the same people and the same words — labels, pill
     words, summaries and empty lines come from brief-look.ts, never
@@ -1188,6 +1190,24 @@ anyone on a last visit) before it is relied on.
     audit request; one `beforeprint` is one request. NOT seen: a real printer, printing
     from Safari or an iPad (the page-margin foot above all), and a real
     day printed by the owner.
+- In two stages (src/lib/staged-reply.ts, tested; asked for on
+  2026-12-09: "improve the speed"). Most of a load is the per-patient
+  look-ups, so the route answers in lines (NDJSON): first the brief as
+  soon as sessions, tasks and names are in, with `checking: true`, forms
+  "Forms: checking…" (grey, no pill), the insurance tile "—" over
+  "Checking…" and no "Receipt signed" yet; then the whole brief on the
+  last line. No stage-one line when there is nothing to look up. Only
+  the first load of a day shows stage one: a refresh keeps the brief on
+  screen until the whole answer is in (do not regress: a refresh must
+  not turn "Forms complete" back to "checking"). If the whole answer
+  never comes, what was checking becomes "could not check"
+  (settledBrief) — never a "checking" that stays. One request, one
+  Practice Better read, one audit row (written with the last line). The
+  headers say `no-store, no-transform`: without no-transform Next.js's
+  gzip holds the first line back until the end (neverCached keeps any
+  Cache-Control that has no-store in it). Seen through `next start`
+  with gzip asked for: the first line at 31 ms, the last when the load
+  ended. NOT seen: through Google's load balancer on the live site.
 - The routes are dashboardRoutes (401, 423 when locked, no-store). GET
   /api/admin/brief: `day`, `fetchedAt`, `today` (null = sessions could
   not be read) and `herbal` (null = tasks could not be read) — both
@@ -1440,7 +1460,11 @@ src/app/admin/dashboard/appointment-look.ts.
   stale list), and on "Refresh", which rests 30 seconds after any load.
   These refreshes are not activity for the dashboard lock. A refresh
   never blanks the list ("Loading…" is only for a new day); only the
-  reply to the latest request is shown. If Practice Better cannot be
+  reply to the latest request is shown. A new day comes in two stages,
+  like the Daily Brief's ("In two stages"): the list first, insurance
+  "Checking…" (grey words) and "checking insurance…" in the summary
+  line, then the whole list; a refresh shows only the whole one. If
+  Practice Better cannot be
   reached, the list on screen stays under a banner with the time it is
   from; with no list, the error and "Try again". A day with more
   sessions than were read says so. ‹ › step calendar days; "Today"

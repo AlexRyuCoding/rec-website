@@ -2,6 +2,7 @@
 // Better replaced. Nothing here may reach the real one.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
+import { readStages } from "./staged-reply";
 import { fakeSupabase, type FakeQuery } from "./testing/fake-supabase";
 
 const db = vi.hoisted(() => ({ current: null as unknown }));
@@ -86,10 +87,14 @@ async function ask() {
   const res = await GET(new NextRequest("http://localhost/api/admin/brief"), {
     params: Promise.resolve({}),
   });
+  const stages: Record<string, unknown>[] = [];
+  await readStages(res, (v) => stages.push(v as Record<string, unknown>));
   return {
     status: res.status,
     cache: res.headers.get("cache-control"),
-    body: (await res.json()) as Record<string, unknown>,
+    // The whole answer is the last line; `stages` holds every line.
+    body: stages[stages.length - 1],
+    stages,
   };
 }
 
@@ -157,7 +162,7 @@ describe("GET /api/admin/brief", () => {
     );
     const { status, cache, body } = await ask();
     expect(status).toBe(200);
-    expect(cache).toBe("no-store");
+    expect(cache).toMatch(/\bno-store\b/);
     expect(body.day).toBe(DAY);
     expect(body.today).not.toBeNull();
     expect(body.herbal).not.toBeNull();
