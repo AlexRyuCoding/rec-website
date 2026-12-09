@@ -99,9 +99,14 @@
 
 ```ts
 // brief-look.ts (pure)
-// The list in two halves, in order: the first half is the shortest run from the start whose weight is at least half of the whole.
+// The list in two halves, in order: the split that makes the TALLER half as small as possible; a tie goes to the left.
 // [] → [[], []]; one item → [[item], []].
+// (Changed in the task's fix round: the first rule, "the shortest run from the start that weighs at least half", always made the left half the taller and pushed the mockup's own day onto a third page.)
 export function twoHalves<T>(items: T[], weight: (item: T) => number): [T[], T[]];
+// A list too long for one page, as consecutive groups that each fit one: a group closes before the item that would take it over `budget`
+// (a single item heavier than the budget is a group by itself). A list within the budget is one group. Order always kept.
+export const PRINT_GROUP_BUDGET = 48;   // weight units ≈ printed lines, both halves together
+export function pageGroups<T>(items: T[], weight: (item: T) => number, budget?: number): T[][];
 // "As of 7:42 am" — the time the figures on the paper are from, in clinic time.
 export function asOfLine(fetchedAt: string): string;
 
@@ -123,7 +128,7 @@ onGoals?: (goals: Goal[] | null) => void;
   - **The audit row:** a `beforeprint` listener, alive only while `data-print="brief"` is set, POSTs `{ day, patientIds }` (every non-null `patientId` on the page, de-duplicated) to `/api/admin/brief/print` with `keepalive: true`; it does not wait for the reply and never blocks or cancels the print; a second `beforeprint` within 2 seconds writes nothing more.
   - Notes wrap inside their column (`overflow-wrap: anywhere`).
 
-- [ ] **Step 1: Write the failing tests** (`brief-look.test.ts`): `twoHalves` — `[]`, one item, equal weights of 4 → 2 + 2, of 5 → 3 + 2, weights `[10, 1, 1]` → `[[10], [1, 1]]`, `[1, 1, 10]` → `[[1, 1, 10], []]`, order always kept; `asOfLine("2026-12-07T15:42:00Z")` → `"As of 7:42 am"`.
+- [ ] **Step 1: Write the failing tests** (`brief-look.test.ts`): `twoHalves` — `[]`, one item, equal weights of 4 → 2 + 2, of 5 → 3 + 2, weights `[10, 1, 1]` → `[[10], [1, 1]]`, `[1, 1, 10]` → `[[1, 1], [10]]`, `[8, 8, 8, 8, 7]` → 3 + 2, order always kept; `pageGroups` — within the budget → one group; 12 items of weight 8 with budget 48 → two groups of 6; an item of weight 60 alone → its own group; `[]` → `[]`; `asOfLine("2026-12-07T15:42:00Z")` → `"As of 7:42 am"`.
 - [ ] **Step 2: Run them.** Expected: FAIL.
 - [ ] **Step 3: Implement** the two helpers, `brief-print.css` (from the mockup's CSS, classes prefixed `bp-`, fonts `var(--font-serif)` / `var(--font-sans)`, a header comment saying why its colours are literal), `BriefPrint.tsx`, and the changes to `BriefPanel.tsx`, `BriefGoals.tsx` and `page.tsx` (`data-print-hide`).
 - [ ] **Step 4: Run `npm test`, `npx tsc --noEmit`, `npm run lint`, `npm run build`.** Expected: PASS, the look guard included.
