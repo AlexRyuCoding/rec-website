@@ -200,7 +200,10 @@ merge on a day the clinic is closed, or after hours.
   holds no patient data (like /waiting-room): it has to open on a tablet
   with no credentials, to show a pairing code. Its API routes answer only
   a paired kiosk or a staff session
-- /admin/dashboard — staff dashboard, five tabs: Check-ins (today or
+- /admin/dashboard — staff dashboard, six tabs: Daily Brief (the day
+  ahead — goals, today at a glance, new patients and their forms,
+  approved visits running out, open herbal orders — see "Daily Brief";
+  the first tab, and the one the dashboard opens on), Check-ins (today or
   any range: where each visit stands and how long patients waited — see
   "Dashboard check-ins"), Appointments (one clinic day's appointments
   from Practice Better with fee, paid, insurance on file and internal
@@ -208,12 +211,20 @@ merge on a day the clinic is closed, or after hours.
   + Reset PIN, and "Log" = that patient's audit trail), Setup (paired
   screens and kiosks, waiting-room music, Practice Better sync) and Log
   (the staff audit log). The header shows who is signed in and has Sign
-  out. ?tab=patients opens the search directly (the rooms board's "Check
+  out. No ?tab opens the Daily Brief (so do the rooms board's and the
+  public footer's plain links); ?tab=checkins opens Check-ins;
+  ?tab=patients opens the search directly (the rooms board's "Check
   in a patient" link); ?tab=appointments opens the day's list; ?tab=setup,
   or the way back from Spotify, opens Setup; ?tab=log
 - /api/admin/appointments — GET one clinic day's appointments, in time
   order (?day=YYYY-MM-DD; none = the clinic's today). Dashboard only;
   no-store; a view is written to the audit log
+- /api/admin/brief — GET today's Daily Brief: the glance, new patients,
+  approved visits running out and open herbal orders, each part loaded
+  or null. Dashboard only; no-store; a view is written to the audit log
+- /api/admin/brief/goals — GET the three goals (month, week, day); PUT
+  {period, text} sets or clears one. Dashboard only; no-store; not
+  written to the audit log (no patient information)
 - /api/admin/audit — GET the staff audit log, newest first, 100 a page
   (&before=<id>), optionally &action=, &staff=<email>, &patient=<uuid>
   (never a name — it would sit in request logs). no-store
@@ -330,10 +341,12 @@ merge on a day the clinic is closed, or after hours.
   the login page instead (`whenNotStaff`); one handler is open on
   purpose and listed in that test (the stale-tab notice, GET
   /api/admin/patients).
-- Migrations 0001–0023 are all applied: the migration job applies every
+- Migrations 0001–0024 are all applied: the migration job applies every
   migration not yet recorded, in order, and its log on 2026-12-07 showed
   only `applied 0023_audit_appointments_view.sql` (0001–0020 were applied
-  on 2026-11-22). The code carries no "this migration may not be applied
+  on 2026-11-22); the owner confirmed it ran again for
+  0024_daily_brief.sql on 2026-12-08, after #96 was merged. The code
+  carries no "this migration may not be applied
   yet" fallbacks: the last one, for 0021 (see "Patient room flow"), was
   removed in December 2026. A missing column or function is a database
   error, shown as one. Do not add such
@@ -450,6 +463,10 @@ default duration, timer_* timestamps, capacity (beds, default 1; Room 5 =
 color each. display_devices (0011): paired waiting-room screens — pairing
 code, sha256 of the device secret, label, approved/revoked/last-seen.
 kiosk_devices (0018): paired check-in kiosks, same columns, own table.
+brief_goals (0024): the Daily Brief's three goals — period (primary
+key: 'month', 'week' or 'day'), body (at most 500 characters, '' =
+none), updated_at, updated_by (the staff email). The only thing the
+brief stores; no patient information.
 
 ## Patient search (migration 0014 — should be applied)
 
@@ -674,6 +691,301 @@ asks for the front desk; a page that breaks every time must not flicker
 forever. After a reload the board's sounds are blocked until touched —
 the silent-board bar says so.
 
+## Daily Brief (migration 0024 — applied 2026-12-08)
+
+Dashboard → Daily Brief (src/app/admin/dashboard/BriefPanel.tsx).
+Design: docs/superpowers/specs/2026-12-07-daily-brief-design.md (the
+approved look is the mockup beside it; everything in it is made up).
+It exists so doctors and staff start the day by reading one page instead
+of opening appointments and the task list in Practice Better one by one:
+the team's goals, today at a glance, who is new and whether their forms
+are in, whose visits are running out, which herbal medicine orders are
+open. The tab is named "Daily Brief", is the first tab and is the tab
+the dashboard opens on (owner's decision). Rules are pure and tested:
+src/lib/brief.ts (what a Practice Better reply means); the load is
+src/lib/brief-server.ts, the goals src/lib/brief-goals-server.ts; the
+routes are src/app/api/admin/brief/route.ts and
+src/app/api/admin/brief/goals/route.ts; wording, pill looks and section
+colours are src/app/admin/dashboard/brief-look.ts.
+
+Not yet seen against real data by the owner: the rules are tested with
+made-up Practice Better replies, and the page was walked in a browser
+against a simulated server — no real task or form request has been
+rendered. One morning's brief is to be compared by the owner against
+Practice Better (the new patients and their forms, two herbal orders,
+anyone on a last visit) before it is relied on.
+
+- Unknown is never a warning (do not regress): a wrong flag sends the
+  front desk after a problem that does not exist. A look-up that failed,
+  did not finish in time or got a reply it cannot read is said as
+  unknown ("Forms: could not check", grey text, no pill) or as nothing
+  (no "Receipt signed" tag) — never as the warning. A part Practice
+  Better could not give is null in the reply, never an empty list. Only
+  a warning is the warning pill (WARN in brief-look.ts).
+- Sections, top to bottom, general to specific: Goals, Today at a
+  glance, New patients, Approved visits running out, Herbal orders (wide
+  screens: New patients and Approved visits on the left, Herbal orders
+  on the right; under 1100 px one column in that order). Each section
+  has a heading with its own emoji and colour (owner's decision): the
+  emoji in a tinted square, the title, a one-line summary, and a 3 px
+  line of the colour along the panel's top edge. The colour is IDENTITY
+  — which section it is — never status (do not regress): warnings come
+  from the pills alone, which carry a mark as well as a colour. The
+  colours reuse the status colours' names (SECTION_LOOK: st-complete,
+  st-doctor, st-called, st-waiting, st-in-use; st-next for the insurance
+  tile); the edge is `.ui-section-edge` + `.ui-edge-*` in
+  staff-theme.css, an inset shadow with no blur, so the look guard
+  accepts it. The emoji is aria-hidden; the title carries the meaning.
+  Sizes are a step above the rest of the dashboard on purpose (it is
+  read standing up): names 17 px, a goal's words 19 px, notes 15 px,
+  the five numbers 40 px.
+- Goals (owner's decision): words the team writes, one for this month,
+  this week and today — never numbers the page counts; sales quotas
+  were left out; the word "Goal" is on that section ("GOAL · THIS
+  MONTH"). Edit opens a box ("Everyone on the dashboard sees this.")
+  with Cancel (or Escape) and Save. The server cleans the text
+  (cleanGoalText: \r\n becomes \n, control characters other than line
+  breaks go, each line's end and the whole are trimmed) and REFUSES
+  more than 500 characters (GOAL_MAX) — never cuts; the box stops at
+  500 too. Saving an empty box clears the goal ("No goal written for
+  today." and "Write one"); the row stays. Nothing clears by itself: the
+  "Changed …" line gains "· not changed this month / this week / today"
+  once that period has turned over in clinic time (goalIsStale; weeks
+  start on Monday). The staff email of the last Save is stored, never
+  sent to the page; the last Save wins. The goals load on their own:
+  "The goals could not be loaded." (with Try again) touches nothing
+  else, and the brief failing does not touch them. A Save that fails
+  keeps the box open with what was typed ("The goal could not be
+  saved."). They are read when the section first shows and again only
+  on a PRESSED Refresh — not on the automatic one — and a reply never
+  replaces the words of a goal whose box is open, nor closes a box (do
+  not regress: what someone is typing stays). Not in the audit log:
+  they hold no patient information, and the row itself says who and
+  when.
+- Today at a glance: five tiles, a number with its words under it.
+  Appointments = every session that is not cancelled, group sessions and
+  no-shows included (builder's call; in the morning there are none),
+  with the first and last start time, the count per practitioner and
+  "2 cancelled, not counted" / "None cancelled". New patients, Approved
+  visits running out and Herbal orders open = the rows of those
+  sections. Without insurance on file = today's insurance appointments
+  whose patient Practice Better answered has none — the Appointments
+  tab's look-up and memory, shared — with "See it in Appointments"
+  (opens that tab) / "All on file", and "2 could not be checked". A
+  zero is a grey 0; a tile whose part failed shows "—" and "Could not
+  be loaded". Numbers never count up.
+- New patients (owner's decision): an appointment today whose service
+  has "Initial Visit" in its name, any capitals (isInitialVisit). One
+  row per patient, their earliest such appointment; a group session is
+  in nobody's list. "Forms complete" (grey, check) = every form request
+  is completed; "Forms missing" + "Sent, not filled in:" and each
+  form's name; "No forms sent" + "Nothing has been sent to this patient
+  yet." ONLY when Practice Better answered with no request at all;
+  "Forms: could not check" when the look-up failed or did not finish,
+  when the patient has more than one page (100) of requests, or when
+  any request's `completed` is not true or false. Builder's calls:
+  "Forms complete" means every form that was SENT is filled in — the
+  page cannot know which forms should have been sent; a "Herbal
+  Medicine Receipt" request is not counted among a new patient's forms
+  (it belongs to the herbal orders).
+- Approved visits running out: read from the internal notes of each of
+  today's appointments (its own notes, as on the Appointments tab), on
+  any service — the count decides (builder's call); a group session is
+  not read. Three kinds of count, each a number, "/" or "of", and a
+  number; the word in front of the count decides its kind: the approval
+  ("Visit 4/5", "Visit #3 of 6"); the year ("Annual 23/24", "Annual
+  Visit 9/20"; also "Yearly", "Annually", with or without "semi-" /
+  "bi-"); the month (a month's name or short form, or
+  "Month" / "Monthly", then "Visit": "Dec Visit 2/2"). The year's and
+  the month's counts are read generously — a separator (".", ":", a
+  dash) or a four-digit year may stand between the word and "Visit"
+  ("Dec: Visit 1/2", "Mar 2026 Visit 2/2", "Annual - Visit 23/24") —
+  and their matches are blanked out before the approval's pattern reads
+  what is left, so neither is ever also read as the approval's count
+  (do not regress: that is the confusion that matters). A count is
+  refused when a digit, or a slash and more digits, follows
+  ("Visit 12/10/2026" is a date) or when either number is 0;
+  "Unlimited Visits" holds none. The owner's decisions, 2026-12-08: a
+  count is read ANYWHERE in a note, because a note only ever carries its
+  own appointment's counts ("does not have to be that strict", declining
+  a stricter rule); and, after seeing real notes (`Annual 2/24 | Dec
+  Visit 1/2`, `Annual Visit 9/20`, `Unlimited Visits`), the year's and
+  the month's counts are read as well as the approval's and the pill
+  says which limit it is. The newest note that holds any count decides,
+  even if it flags nothing (a newer "Visit 2/5" is not overruled by an
+  older "Visit 5/5"); from it, the first count of each kind.
+  - Flags (visitsRunningOut, visitLook): last = used equals approved,
+    over = more, one left = one less. "Last approved visit · 8 of 8",
+    "One visit left · 4 of 5", "Over the approved count · 6 of 5"; "Last
+    visit of the year", "One visit left in the year", "Over the year's
+    count"; "Last visit of the month", "Over the month's count". One
+    left is amber, last and over are the warning pill. A month's count
+    is never flagged at one left (builder's call: with two visits a
+    month every first visit would carry a pill). A row may carry more
+    than one pill (approval, year, month, in that order) and is listed
+    when it has at least one: by time, with every internal note of that
+    appointment in full under "Internal note". The summary counts a row
+    once: any last or over → "on a last visit", else "with one visit
+    left".
+  - Known and accepted limits (found in review — not bugs to find
+    again): an approval count written after an ordinary phrase with a
+    month word or a colon or dash ("last month visit 4/5", "approved
+    thru Dec: Visit 7/8") is read as a MONTH's count, so its "one left"
+    is not flagged (at the last visit it is flagged, under the month's
+    name); "Annual max visits 23/24" is read as an approval count.
+    Neither is a wrong flag. The clinic's notes are fields separated by
+    "|", not sentences.
+- Herbal orders (owner's decision): the open Practice Better tasks
+  titled "🌿🍵Herbal Med <patient>" — once anything in front of the
+  title's first letter is ignored, it begins with "Herbal Med", any
+  capitals (isHerbalTitle; "Herbal Medicine" too). Staff tick the task
+  in Practice Better when the order is finished, and it leaves the list.
+  The page NEVER decides whether an order is done (do not add a rule
+  that does: that is for staff to talk about). One line per order: when
+  it is due, the patient, at most two tags, "Details".
+  - Patient: our table's name by the task's linked client first,
+    Practice Better's second, what follows "Herbal Med" in the title
+    third, "Name not available" last.
+  - Due: the first line of the note that is "Due" and a month/day/year,
+    with an optional weekday and nothing after (`Due: SAT 12/12/26`,
+    `Due 12/12/2026`); it must be a real date (a two-digit year is
+    20yy), and a later Due line is not tried. Else the task's own due
+    date; else "No due date" over "none found in the note". Shown as
+    "Overdue" over "was due Fri, Dec 4", "Due today" over the day, or
+    the day over "tomorrow" / "in 2 days" — calendar days in the
+    clinic's timezone (dueLook). Soonest first (overdue on top), no due
+    date last, ties by when the task was created.
+  - "Owes $120" (amber): the first line that starts with "Balance" (or
+    "Balance due") holds an amount above $0 that is read whole; a
+    thousands comma or a range gives no tag — the note is one press away.
+  - "Receipt signed" (grey, check): the patient has a completed "Herbal
+    Medicine Receipt" form request completed on or after the order's
+    "Date Ordered" line (if that cannot be read, the day the task was
+    created). It needs ALL of: the patient has exactly ONE open herbal
+    order and the task list was read complete (builder's call — so a
+    receipt is never credited to the wrong order; an incomplete list
+    cannot say "exactly one"), and the patient's form requests were read
+    in full. Do not loosen this: a receipt on the wrong order says
+    "done" about one that is not. No tag means nothing either way.
+  - The task's note is shown as written: in full, under "Task note",
+    only turned from Practice Better's HTML into lines (noteText). The
+    page reads the Due, Date Ordered and Balance lines from it and
+    nothing else. The details are collapsible (owner's decision): closed
+    by default, "Show all details" / "Hide all details" in the heading;
+    what is open stays open across a refresh (by task id), a reload
+    starts closed.
+  - More open tasks than 3 pages of 100: "There are more open tasks than
+    could be read. This list is incomplete."
+- The fold (motion is smooth, the owner's wish): `.ui-fold` in
+  staff-theme.css, a grid row going from 0fr to 1fr in 260 ms while the
+  note fades, and the chevron turns. Not AutoHeight (do not swap it in):
+  that takes the note away at once on closing and glides an empty box.
+  A closed fold is `visibility: hidden` — it cannot be seen, clicked or
+  tabbed to. prefers-reduced-motion keeps only the fade. Elsewhere: the
+  tab's content rises in like every tab's, the first content after
+  "Loading…" fades up (ui-settle), a saved goal's words fade up, and a
+  refresh moves no row — only "Updated" fades to its new time.
+- Never read, copied or shown (do not regress): `sessionNotes` (the
+  chart note), a form's answers (`completedForm`, `review`), a task's
+  `clientNotes` and `attachments`. The parsers copy only the fields
+  they name — tasks (parsePbTasks): id, title, notes, dueDate,
+  dateCreated, clientRecord.id and the record's first and last name;
+  form requests (parsePbFormRequests): form.name, completed and the
+  clinic day of dateCompleted — so a field added tomorrow cannot reach
+  a page. A missing or odd field loses that field or that row.
+- Nothing is stored but the three goals. Names, notes, task text and
+  form names live in the reply and on the open page: not in the
+  database (the only other write is the audit row), never in the shared
+  schedule copy, not in a log line, an error message or an address.
+- What it costs Practice Better (10,000 a day, 5 a second for
+  everything the clinic does): today's sessions (a sign-in and a page of
+  100, at most 4) and the team's open tasks (a sign-in and 1–3 pages of
+  100: `/consultant/reminders` with `completed=false&type=consultant` —
+  see the gate below) are read at the same time; then the look-ups,
+  sharing one more sign-in (none on a day with none): one form-request
+  read per new patient and per patient whose receipt is to be checked
+  (`/consultant/formrequests?records=<id>`, one page of 100; one read
+  serves both), and one record per insurance patient not already known
+  to have insurance. All go through ONE limiter, src/lib/lookup-pool.ts
+  (runLookups) — the Appointments tab's: at most 4 at once
+  (LOOKUPS_AT_ONCE), starts at least 150 ms apart (LOOKUP_SPACING_MS),
+  none started after 8 s (LOOKUP_BUDGET_MS), in this order: forms,
+  insurance, receipts. What was not reached is "could not check" or no
+  tag. Answers that cannot go back within the day are remembered in the
+  server's memory for the clinic day, by id only: forms complete (by
+  Practice Better client id), receipt signed (by task id), at most 2,000
+  each; insurance on file is the Appointments tab's memory. Everything
+  else is asked again on every load. The memory is a saving only: after
+  a restart the patients are asked again.
+- Refreshing: the brief loads when its tab is first shown, then stays
+  mounted. It refreshes by itself once it is 15 minutes old (REFRESH_MS;
+  builder's call) while this tab is showing and the browser tab is
+  visible — at once on coming back to a stale one — and on Refresh,
+  which rests 30 seconds after any load (REFRESH_REST_MS) and also
+  re-reads the goals. These refreshes are not activity for the
+  dashboard lock. A refresh never blanks the page; only the reply to
+  the latest request is shown. A refresh that fails keeps the brief
+  under "The brief could not be updated. This brief is from 7:42 am."; a
+  first load that fails shows the error and Try again. First load: every
+  heading is on the page at once with "Loading…". More sessions than
+  could be read: a caution banner says some may be missing.
+- One part failing never blanks the page. Sessions unreadable: New
+  patients and Approved visits each say "Practice Better could not be
+  reached for this part. The rest of the brief is up to date." with Try
+  again, and the four tiles fed by sessions show "—"; Herbal orders
+  still show. Tasks unreadable: the same, in Herbal orders and its tile
+  only. Our patients table unreadable: 500 "Database error" for the
+  whole brief (names would be wrong everywhere).
+- Mounting (builder's calls): the brief is mounted only once it is
+  shown (an address with another ?tab does not load it), and Check-ins
+  now loads the first time it is opened instead of with the page.
+  Loading either unseen would write a "viewed" row to the audit log for
+  a list nobody looked at. Patients is still mounted from the start.
+- The routes are dashboardRoutes (401, 423 when locked, no-store). GET
+  /api/admin/brief: `day`, `fetchedAt`, `today` (null = sessions could
+  not be read) and `herbal` (null = tasks could not be read); 500
+  "Database error". GET /api/admin/brief/goals: the three goals, month,
+  week, day. PUT {period, text}: 400 "Bad request", "Unknown goal" or "A
+  goal is at most 500 characters."; 500 "Database error".
+- Audit: action brief_view ("Viewed the daily brief"; detail = the day;
+  patients = those named in New patients, Approved visits and Herbal
+  orders who are in our table), at most once per 15 minutes for the
+  same person and day (recordStaffActionOnce). No row when neither part
+  loaded (nothing was shown). Migration 0024 adds the action and the
+  brief_goals table; the owner ran `rac-migrate` for it on 2026-12-08,
+  after pull request #96 was merged.
+- What the gate found (the owner's two runs of the shape check,
+  2026-12-08): G1 — the site's key sees the tasks; the Herbal Med tasks
+  are the team's `consultant` tasks (7 open, team-shared), while the
+  untyped list is mostly tasks assigned to clients — which is why
+  fetchOpenTaskItems sends `type=consultant`. G2 — 7 of 7 carry a client
+  record and a text note; a readable Due line in 6, an Ordered line in
+  6, a Balance line in 5; none has a due date of its own. G3 —
+  `records=` narrows form requests to the patient, `completed` is a
+  boolean, at most 22 requests for a patient. G4 — on Monday 2026-12-07
+  (29 sessions) a count was read in 16 notes: 3 on a last visit, 2 with
+  one left, none over (under the single-count rule, before the year's
+  and the month's counts were added).
+- Shape check: scripts/pb-brief-shape.js (lines built in
+  scripts/pb-brief-shape-lib.js, tested; the request helpers it shares
+  with pb-appointments-shape.js are scripts/pb-request.js) prints counts
+  and type names only — never a title, a note, a name, an id or a token
+  — so its output can be pasted into a chat. The owner runs it in a
+  terminal of their own (node scripts/pb-brief-shape.js [YYYY-MM-DD];
+  deploy/RUNBOOK.md, "Checking what Practice Better sends for the Daily
+  Brief"). Run it again if the brief ever seems to miss tasks or forms
+  Practice Better does show. The nine patterns (herbal title, Initial
+  Visit, receipt form, the three visit counts, Due, Date Ordered,
+  Balance) exist in TWO copies, because a script cannot import from
+  src; brief.test.ts holds each pair together. Change both.
+- Pieces beside the files above: lookup-pool.ts (the shared limiter);
+  fetchOpenTaskItems and fetchFormRequestItems in practice-better.ts
+  (the task list walks pages through fetchPagedItems, shared with
+  fetchDaySessionItems); BriefPanel.tsx and the `Brief*.tsx` pieces
+  beside it; Pill (admin/ui/StatusPill.tsx); `.ui-section-edge`,
+  `.ui-edge-*` and `.ui-fold` in staff-theme.css;
+  supabase/migrations/0024_daily_brief.sql.
+
 ## Dashboard check-ins
 
 Dashboard → Check-ins (src/app/admin/dashboard/CheckinsPanel.tsx). Rules
@@ -806,18 +1118,22 @@ src/app/admin/dashboard/appointment-look.ts.
   everything the clinic does): the day's list signs in once, and the
   load's look-ups share one more sign-in (none at all on a day with no
   insurance appointment); one look-up per patient with an insurance
-  appointment, at most four at once (INSURANCE_LOOKUPS_AT_ONCE), each
+  appointment, through the dashboard's one look-up limiter (runLookups,
+  src/lib/lookup-pool.ts, shared with the Daily Brief; the
+  INSURANCE_LOOKUP* names stay in appointments-server.ts as aliases):
+  at most four at once (LOOKUPS_AT_ONCE), each
   started at least 150 ms after the one before
-  (INSURANCE_LOOKUP_SPACING_MS) — quick answers must not turn into a
+  (LOOKUP_SPACING_MS) — quick answers must not turn into a
   burst, since the 5 a second is shared with the kiosk and the rooms
   board — and after 8 s
-  (INSURANCE_LOOKUP_BUDGET_MS) no more start and the rest are "Could not
+  (LOOKUP_BUDGET_MS) no more start and the rest are "Could not
   check". A "yes" is remembered in the server's memory for the clinic
   day (the patient's Practice Better id and the insurer's name, at most
   2,000), so each patient is asked about once; a "no" is asked again on
   every load, which is why the flag goes away on the next refresh once
   the insurance is entered. The memory is a saving only: empty after a
-  restart, the patients are simply asked again.
+  restart, the patients are simply asked again. The Daily Brief's
+  insurance tile uses the same look-up and the same memory.
 - Nothing is stored. The details live in the reply and on the open page:
   not in the database (the only write is the audit row), never in the
   shared schedule copy (day_schedule_cache holds no names and no money —
@@ -1082,7 +1398,7 @@ patient lands in the board's waiting list like any check-in.
 - The search stays on the dashboard, not on the rooms board: it shows
   full names and contact details, and the board is "First L." only.
 
-## Staff audit log (migrations 0015, 0016, 0019, 0022, 0023 — applied)
+## Staff audit log (migrations 0015, 0016, 0019, 0022, 0023, 0024 — applied)
 
 staff_audit_log: who signed in, and who did what with patient
 information, when, and to which patients — id, at, staff_email, action,
@@ -1104,6 +1420,7 @@ configuration through src/lib/signin-log.ts (see "Sign-in rows" below).
 | device_pair (0019) | a screen or kiosk was paired | kind and name |
 | device_revoke (0019) | one was revoked | kind and name |
 | appointments_view (0023) | the Appointments list was shown | the day |
+| brief_view (0024) | the Daily Brief was shown | the day |
 | staff_signin (0022) | a staff member signed in with Google | — |
 | staff_signout (0022) | Sign out was pressed on the dashboard | — |
 | signin_refused (0022) | a Google account not on the staff list tried to sign in | "Not on the staff list" |
@@ -1134,6 +1451,10 @@ row, staff_email holds the address that TRIED — not a staff member's.
 - An Appointments VIEW follows the same rule (once per 15 minutes for
   the same person and day); its row lists the patients matched in our
   table. See "Dashboard appointments".
+- A Daily Brief VIEW follows the same rule (once per 15 minutes for the
+  same person and day); its row lists the patients the brief named who
+  are in our table. It is read "Viewed the daily brief". See "Daily
+  Brief".
 - An EXPORT is written every time, one row per 500 check-ins exported.
   "Export CSV" always asks the server again (&export=1) even when the
   list on screen is complete: the file is what leaves the building.
@@ -1697,7 +2018,9 @@ Input rules (do not regress these — each fixes a way presses were lost):
 - Dashboard patient searches, PIN resets, staff check-ins, check-in
   history views and exports, Appointments views
   (fees, notes and insurance are never stored: they exist only in the
-  dashboard's reply), removals from the rooms board and device
+  dashboard's reply), Daily Brief views (nothing of the brief is stored
+  but its three written goals: names, notes, task text and form names
+  exist only in the reply), removals from the rooms board and device
   pairing are recorded
   in staff_audit_log (who, when, which patients); patient names are never
   put in a request address
