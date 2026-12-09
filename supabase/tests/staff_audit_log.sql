@@ -1,4 +1,4 @@
--- Tests for public.staff_audit_log (migrations 0015, 0016, 0019, 0022, 0023, 0024). Run with: npm run test:db
+-- Tests for public.staff_audit_log (migrations 0015, 0016, 0019, 0022, 0023, 0024, 0025). Run with: npm run test:db
 -- One transaction, rolled back.
 
 begin;
@@ -105,8 +105,9 @@ end $$;
 
 -- The latest constraint can be run again with rows of every action already
 -- in the table (rac-migrate never does, the Supabase SQL editor might).
--- (0022 and 0023 are not run again: they would put their shorter lists back.)
-\i supabase/migrations/0024_daily_brief.sql
+-- (0022, 0023 and 0024 are not run again: they would put their shorter lists
+-- back, and 0024's would drop brief_print.)
+\i supabase/migrations/0025_audit_brief_print.sql
 do $$
 declare n int; ok boolean := false;
 begin
@@ -164,6 +165,16 @@ begin
   assert (select count(*) from public.staff_audit_log where action = 'brief_view') = 1,
     'one brief_view row';
   delete from public.staff_audit_log where action = 'brief_view';
+end $$;
+
+-- 0025: printing the Daily Brief is a known action too.
+insert into public.staff_audit_log (staff_email, action, detail)
+values ('desk@example.com', 'brief_print', '2026-12-09');
+do $$
+begin
+  assert (select count(*) from public.staff_audit_log where action = 'brief_print') = 1,
+    'one brief_print row';
+  delete from public.staff_audit_log where action = 'brief_print';
 end $$;
 
 rollback;
