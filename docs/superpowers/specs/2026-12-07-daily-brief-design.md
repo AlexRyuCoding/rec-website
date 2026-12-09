@@ -221,7 +221,7 @@ Five tiles, each a large number, its name, and its breakdown:
 | New patients                | section 4's rows                               | "2 still need forms" / "All forms complete" / "None today"                                                             |
 | Approved visits running out | section 5's rows                               | "1 on a last visit · 1 with one visit left" / "None today"                                                           |
 | Herbal orders open          | section 6's rows                               | "1 overdue · 1 due today" and "2 owe a balance" / "None open"                                                          |
-| Without insurance on file   | today's insurance appointments answered "none" | "See it in Appointments" (opens that tab) / "All on file"; plus "2 could not be checked" when so                       |
+| Without insurance on file   | today's insurance appointments answered "none" | "See it in Appointments" (opens that tab) / "All on file" / "None today" on a day with no insurance appointment; plus "2 could not be checked" when so                       |
 
 A zero is shown as a grey 0 with its words. A tile whose part failed
 shows "—" and "Could not be loaded". Numbers never count up.
@@ -333,11 +333,16 @@ stays open across a refresh; a reload starts closed.
   whole (a thousands comma, a range) gives no tag — the note is one
   press away.
 - **Tag "Receipt signed"** (grey, check): the patient has a completed
-  "Herbal Medicine Receipt" dated on or after the order's "Date Ordered"
-  line (or, if that cannot be read, the day the task was created) — and
-  only when the patient has exactly one open order, so a receipt is
-  never credited to the wrong one. No tag means nothing either way, also
-  when the look-up failed.
+  "Herbal Medicine Receipt" signed on a LATER day than the order's "Date
+  Ordered" line (or, if that cannot be read, the day the task was
+  created) — and only when the patient has exactly one open order, every
+  open order is linked to a patient, and the whole task list was read,
+  so a receipt is never credited to the wrong order. A later day, not
+  the same day (the final review, 2026-12-08): a patient who collects
+  one order and orders a refill that day signs the FIRST order's
+  receipt. No tag means nothing either way, also when the look-up
+  failed. What cannot be told apart: an earlier order's receipt signed
+  days after the refill was ordered.
 
 Heading summary: "5 open · 1 overdue · 1 due today · 2 owe". Empty: "No
 herbal orders are open." Foot line: "Every open "Herbal Med" task in
@@ -348,14 +353,18 @@ could be read (over 300), a caution line says the list is incomplete.
 ### When something cannot be loaded
 
 - Practice Better's appointments cannot be read: New patients, Approved
-  visits and the three tiles fed by appointments each say "Practice
+  visits and the four tiles fed by appointments each say "Practice
   Better could not be reached for this part. The rest of the brief is up
   to date." with Try again. Herbal orders still show.
 - The tasks cannot be read: the same message in Herbal orders only.
 - Our patients table cannot be read: the brief answers "Database error"
   as a whole (names would be wrong everywhere).
 - A refresh that fails keeps what is on screen under a banner with the
-  time it is from, as the Appointments tab does.
+  time it is from, as the Appointments tab does. So does a refresh in
+  which only one part failed: that part stays as it was, with a line
+  saying what time it is from, as long as it is the same clinic day.
+  When neither part could be read it is a failed load, said once — not
+  once per section.
 - First load: the section headings are on the page at once with
   "Loading…" in each, so nothing jumps when the content arrives.
 
@@ -441,18 +450,22 @@ holds each pair together, as for the co-pay pattern.
 One load: 1 sign-in + 1 page of sessions + 1–3 pages of tasks, then one
 look-up per new patient (forms), per insurance patient not already
 known to have insurance, and per patient with an open herbal order
-(receipt). The look-ups share one limiter — the Appointments tab's: at
-most 4 at once, each started at least 150 ms after the one before, and
-none started after 8 s — in that order of priority. What was not
-reached is "Could not check" (forms, insurance) or no tag (receipt).
+(receipt). The look-ups of a load share one limiter — the Appointments
+tab's: at most 4 at once, each started at least 150 ms after the one
+before, and none started after 8 s — in that order of priority. (One
+limiter per load: two loads at the same moment pace separately.) What
+was not reached is "Could not check" (forms, insurance) or no tag
+(receipt).
 
 Answers that cannot go back are remembered in the server's memory for
-the clinic day, by id only: insurance on file (already so), forms
-complete, receipt signed. So a first load of the day is roughly 20–35
-requests and a few seconds; later loads are a handful. Left open all
-day at a refresh every 15 minutes, that is a few hundred requests of
-the 10,000. The memory is a saving only: after a restart the patients
-are simply asked again.
+the clinic day, by id only: insurance on file (already so) and a signed
+receipt. "Forms complete" is NOT remembered (the final review,
+2026-12-08): a form can be sent after the brief said so, and the brief
+would go on saying "complete" until midnight — so forms are asked on
+every load. A first load of the day is roughly 20–35 requests and a few
+seconds; later loads a few fewer. Left open all day at a refresh every
+15 minutes, that is still well under a tenth of the 10,000. The memory
+is a saving only: after a restart the patients are simply asked again.
 
 ### Ours
 
