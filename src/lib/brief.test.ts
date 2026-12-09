@@ -406,13 +406,15 @@ describe("herbalOrders", () => {
   });
 
   it("counts days across a month and a clock change", () => {
+    // Feb 27 → Mar 15, 2027: past the month's end and the 2027-03-14 change
+    // to summer time.
     const [o] = herbalOrders(
-      [task({ note: "Due: 03/09/27" })],
+      [task({ note: "Due: 03/15/27" })],
       [],
       new Set(),
-      "2027-03-06"
+      "2027-02-27"
     );
-    expect(o.dueInDays).toBe(3);
+    expect(o.dueInDays).toBe(16);
   });
 
   it("shows what is owed only when it is more than nothing", () => {

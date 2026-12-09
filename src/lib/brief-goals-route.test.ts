@@ -1,6 +1,7 @@
 // The Daily Brief's goals: the route against the in-memory database.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
+import { errorLabel } from "./error-label";
 import { fakeSupabase, type FakeQuery } from "./testing/fake-supabase";
 
 const db = vi.hoisted(() => ({ current: null as unknown }));
@@ -94,8 +95,10 @@ describe("GET /api/admin/brief/goals", () => {
     const r = await get();
     expect(r.status).toBe(500);
     expect(json(r.text)).toEqual({ error: "Database error" });
-    expect(JSON.stringify(logCalls())).not.toContain("XX000 secret");
-    expect(logCalls().length).toBeLessThanOrEqual(1);
+    // Exactly the fixed line and the label of the error the database gave.
+    expect(logCalls()).toEqual([
+      ["error", "brief goals failed", errorLabel({ code: "XX000" })],
+    ]);
   });
 
   it("a goal from yesterday is stale", async () => {
@@ -176,8 +179,9 @@ describe("PUT /api/admin/brief/goals", () => {
     const r = await put({ period: "day", text: "PRIVATE-GOAL-TEXT" });
     expect(r.status).toBe(500);
     expect(json(r.text)).toEqual({ error: "Database error" });
-    expect(JSON.stringify(logCalls())).not.toContain("PRIVATE-GOAL-TEXT");
-    expect(JSON.stringify(logCalls())).not.toContain("desk@example.com");
+    expect(logCalls()).toEqual([
+      ["error", "brief goals failed", errorLabel({ code: "XX000" })],
+    ]);
   });
 });
 

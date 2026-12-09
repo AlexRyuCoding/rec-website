@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { BriefReply } from "@/lib/brief-server";
 import type { FormsAnswer, HerbalOrder, VisitFlag } from "@/lib/brief";
 import type { Goal } from "@/lib/brief-goals-server";
+import type { PillLook } from "../ui/StatusPill";
 import {
   REFRESH_MS,
   REFRESH_REST_MS,
@@ -177,15 +178,66 @@ describe("visitLook", () => {
   it.each(cases)("%j", (f, tone, mark, label) => {
     expect(visitLook(f)).toEqual({ look: { tone, mark }, label });
   });
-  it("only the warnings are open + alert", () => {
-    for (const [f, tone] of cases) {
-      const l = visitLook(f).look;
-      expect(l.tone === "open" && l.mark === "alert").toBe(tone === "open");
+  it("only the warnings are open + alert — every look the brief can show, listed", () => {
+    const WARN: PillLook = { tone: "open", mark: "alert" };
+    const SOON: PillLook = { tone: "waiting", mark: "dot" };
+    const DONE: PillLook = { tone: "finished", mark: "check" };
+    // Every scope × kind that can occur, every forms answer, both order tags.
+    const all: [string, PillLook | null, PillLook | null][] = [
+      ["approval last", visitLook(flag("approval", "last", 5, 5)).look, WARN],
+      [
+        "approval one_left",
+        visitLook(flag("approval", "one_left", 4, 5)).look,
+        SOON,
+      ],
+      ["approval over", visitLook(flag("approval", "over", 6, 5)).look, WARN],
+      ["year last", visitLook(flag("year", "last", 24, 24)).look, WARN],
+      ["year one_left", visitLook(flag("year", "one_left", 23, 24)).look, SOON],
+      ["year over", visitLook(flag("year", "over", 25, 24)).look, WARN],
+      ["month last", visitLook(flag("month", "last", 2, 2)).look, WARN],
+      ["month over", visitLook(flag("month", "over", 3, 2)).look, WARN],
+      ["forms complete", formsLook({ status: "complete" }).look, DONE],
+      [
+        "forms missing",
+        formsLook({ status: "missing", forms: ["x"] }).look,
+        WARN,
+      ],
+      ["none sent", formsLook({ status: "none_sent" }).look, WARN],
+      ["forms unknown", formsLook({ status: "unknown" }).look, null],
+      [
+        "owes",
+        orderTags(order({ owesCents: 100 })).find((t) =>
+          t.label.startsWith("Owes")
+        )!.look,
+        SOON,
+      ],
+      [
+        "receipt signed",
+        orderTags(order({ receiptSigned: true })).find(
+          (t) => t.label === "Receipt signed"
+        )!.look,
+        DONE,
+      ],
+    ];
+    for (const [name, look, expected] of all) {
+      expect(look, name).toEqual(expected);
     }
-    expect(formsLook({ status: "complete" }).look).not.toEqual({
-      tone: "open",
-      mark: "alert",
-    });
+    const warnings = all
+      .filter(([, look]) => look?.tone === "open" && look.mark === "alert")
+      .map(([name]) => name)
+      .sort();
+    expect(warnings).toEqual(
+      [
+        "forms missing",
+        "none sent",
+        "approval last",
+        "approval over",
+        "year last",
+        "year over",
+        "month last",
+        "month over",
+      ].sort()
+    );
   });
 });
 

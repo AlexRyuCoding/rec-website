@@ -68,11 +68,31 @@ describe("lookup-pool", () => {
     await vi.advanceTimersByTimeAsync(LOOKUP_BUDGET_MS);
     await done;
     const count = started.length;
-    expect(count).toBeLessThanOrEqual(4);
+    expect(count).toBe(4);
     await vi.advanceTimersByTimeAsync(30_000);
     expect(started.length).toBe(count);
     expect(opens.length).toBe(count);
     expect(opens.every((o) => o === false)).toBe(true);
+  });
+
+  it("a worker parked for its turn when the budget runs out starts nothing and leaves no timer", async () => {
+    // 60 instant jobs 150 ms apart need 9 s: the budget ends with workers
+    // waiting for their next turn.
+    const starts: number[] = [];
+    const t0 = performance.now();
+    const jobs: LookupJob[] = Array.from({ length: 60 }, () => async () => {
+      starts.push(performance.now() - t0);
+    });
+    const done = runLookups(jobs);
+    await vi.advanceTimersByTimeAsync(LOOKUP_BUDGET_MS);
+    await done;
+    expect(starts.length).toBeGreaterThan(0);
+    expect(starts.length).toBeLessThan(60);
+    expect(starts.every((at) => at < LOOKUP_BUDGET_MS)).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+    const count = starts.length;
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(starts.length).toBe(count);
   });
 
   it("open() is true while the budget lasts", async () => {
