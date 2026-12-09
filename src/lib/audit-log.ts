@@ -15,6 +15,8 @@ export const STAFF_ACTIONS = [
   "appointments_view",
   // (migration 0024)
   "brief_view",
+  // (migration 0025)
+  "brief_print",
   "visit_remove",
   "visit_restore",
   "device_pair",
@@ -36,6 +38,7 @@ export const ACTION_LABELS: Record<StaffAction, string> = {
   checkins_export: "Exported check-ins",
   appointments_view: "Viewed appointments",
   brief_view: "Viewed the daily brief",
+  brief_print: "Printed the daily brief",
   visit_remove: "Removed from the rooms board",
   visit_restore: "Restored to the rooms board",
   device_pair: "Paired a device",
