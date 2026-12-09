@@ -8,18 +8,28 @@ import type { PillLook } from "../ui/StatusPill";
 import {
   asOfLine,
   clinicTime,
-  dueLook,
+  continuedLine,
+  dayTitle,
+  dueLineOnPaper,
   EMPTY_LINE,
   formsLook,
   glanceTiles,
   GOAL_PERIOD_WORDS,
+  GOALS_NOT_LOADED,
   HERBAL_INCOMPLETE,
+  herbalEmptyLine,
   herbalSummary,
+  keptLine,
   NO_TASK_NOTE,
   newPatientsSummary,
+  orderPrintWeight,
   orderTags,
+  pageFootContent,
   pageGroups,
+  personPrintWeight,
+  printBudget,
   SECTION_LOOK,
+  serviceLine,
   TODAY_INCOMPLETE,
   twoHalves,
   visitLook,
@@ -41,25 +51,32 @@ import "./brief-print.css";
 // asks for nothing: every word comes from the brief on screen and from
 // brief-look.ts, as the screen's do.
 
-// The page itself: US Letter, and on every sheet the shred line and the
-// page count (in browsers that print page-margin boxes, as Chrome does; the
-// masthead carries the reminder for the others). Rendered here, not in the
-// CSS file, so the page size exists only while the sheet does: printing any
-// other tab is exactly as it was.
-const PAGE_RULE = `@page {
+// The page itself: US Letter, and on every sheet the shred line and, to
+// the right, "Daily Brief · Mon, Dec 7 · Page 2 of 3", so a loose page 2
+// is still dated (page-margin text, which Chrome prints; Safari and
+// Firefox print none — there a later page is dated by its "continued"
+// headings). Rendered here, not in the CSS file, so the page size exists
+// only while the sheet does: printing any other tab is exactly as it was.
+// It is an inline <style>: the content-security policy's `style-src
+// 'unsafe-inline'` (next.config.js) is what lets it apply. The page-margin
+// boxes cannot use the page's fonts (next/font names them by a hash), so
+// they name fonts every computer has.
+function pageRule(day: string): string {
+  return `@page {
   size: letter portrait;
   margin: 0.5in 0.55in 0.7in;
   @bottom-left {
     content: "This page names patients. Keep it at the front desk and shred it at the end of the day.";
-    font: 600 9pt "Inter Tight", Arial, sans-serif;
+    font: 600 9pt Arial, Helvetica, sans-serif;
     color: #000;
   }
   @bottom-right {
-    content: "Page " counter(page) " of " counter(pages);
-    font: 600 9pt "Inter Tight", Arial, sans-serif;
+    content: ${pageFootContent(day)};
+    font: 600 9pt Arial, Helvetica, sans-serif;
     color: #000;
   }
 }`;
+}
 
 const PART_NOT_LOADED = "Could not be loaded. See the dashboard.";
 
@@ -72,33 +89,6 @@ const COLOUR: Record<SectionKey, string> = {
   herbal: "bp-c-herbal",
   insurance: "bp-c-ins",
 };
-
-// A YYYY-MM-DD clinic day as "Monday, December 7, 2026" — read as that
-// calendar day, so it cannot slip a day in another timezone.
-function paperDate(day: string): string {
-  const [y, m, d] = day.split("-").map(Number);
-  return new Date(Date.UTC(y, m - 1, d, 12)).toLocaleDateString("en-US", {
-    timeZone: "UTC",
-    weekday: "long",
-    month: "long",
-    day: "numeric",
-    year: "numeric",
-  });
-}
-
-// About how many printed lines a note takes in its box in half a sheet:
-// enough to balance the two columns, no more. A person's note box is
-// narrower (it sits under the name, past the time) than an order's.
-const PERSON_NOTE_CHARS = 28;
-const ORDER_NOTE_CHARS = 36;
-function printedLines(text: string, perLine: number): number {
-  return text
-    .split("\n")
-    .reduce(
-      (sum, line) => sum + Math.max(1, Math.ceil(line.length / perLine)),
-      0
-    );
-}
 
 // The paper adds only a mark (and capitals for a warning) to the screen's
 // own words: a warning "⚠ FORMS MISSING", something to watch "● Owes $120",
@@ -152,9 +142,7 @@ function Person({
   flags: ReactNode;
   children?: ReactNode;
 }) {
-  const sub = [person.service, person.practitioner]
-    .filter((part): part is string => !!part)
-    .join(" · ");
+  const sub = serviceLine(person);
   return (
     <div className="bp-item">
       <div className="bp-who">
@@ -210,13 +198,16 @@ function VisitItem({ row }: { row: VisitPerson }) {
   );
 }
 
+// The due date: a warning "⚠ OVERDUE — was due Fri, Dec 4", "● DUE TODAY"
+// in blue, or plain words — "Due Wed, Dec 9 (in 2 days)", "No due date
+// (none found in the note)". The words and the tone are dueLineOnPaper's.
 function Due({ order }: { order: HerbalOrder }) {
-  const due = dueLook(order);
+  const due = dueLineOnPaper(order);
   if (due.tone === "late") {
     return (
       <span className="bp-pill bp-warn">
         <span className="bp-mark">⚠</span>
-        <span className="bp-upper">{due.main}</span> — {due.sub}
+        <span className="bp-upper">{due.main}</span> {due.rest}
       </span>
     );
   }
@@ -228,10 +219,9 @@ function Due({ order }: { order: HerbalOrder }) {
       </span>
     );
   }
-  // A plain day says it is the day the order is due.
   return (
     <span>
-      {order.due !== null ? `Due ${due.main}` : due.main} ({due.sub})
+      {due.main} {due.rest}
     </span>
   );
 }
@@ -256,101 +246,110 @@ function OrderItem({ order }: { order: HerbalOrder }) {
   );
 }
 
-// Estimated printed heights (≈ lines), to balance the two columns and to
-// cut a long list into page-sized blocks.
-const newPatientWeight = (row: NewPatient) =>
-  3 + (row.forms.status === "missing" ? row.forms.forms.length : 0);
-const visitWeight = (row: VisitPerson) =>
-  3 +
-  row.internalNotes.reduce(
-    (sum, note) => sum + printedLines(note, PERSON_NOTE_CHARS),
-    0
-  );
-const orderWeight = (order: HerbalOrder) =>
-  3 + (order.note ? printedLines(order.note, ORDER_NOTE_CHARS) : 1);
-
 // A list in the paper's two columns: two real halves, so the browser knows
-// the block's true height (see brief-print.css). A list longer than a page
-// comes as several groups (pageGroups): each is a block of its own, with its
-// own two halves, so the list reads straight on from page to page; every
-// block after the first says whose list it continues.
-function Blocks<T>({
-  groups,
+// the block's true height (see brief-print.css).
+function Halves<T>({
+  items,
   weight,
   render,
-  title,
 }: {
-  groups: T[][];
+  items: T[];
   weight: (item: T) => number;
   render: (item: T) => ReactNode;
-  title: string;
 }) {
-  const halves = (items: T[]) => {
-    const [first, second] = twoHalves(items, weight);
-    return (
-      <div className="bp-items">
-        <div className="bp-half">{first.map(render)}</div>
-        <div className="bp-half">{second.map(render)}</div>
-      </div>
-    );
-  };
-  if (groups.length <= 1) return halves(groups[0] ?? []);
-  return groups.map((group, i) => (
-    <div key={i} className="bp-block">
-      {i > 0 && <p className="bp-continued">{title}, continued</p>}
-      {halves(group)}
+  const [first, second] = twoHalves(items, weight);
+  return (
+    <div className="bp-items">
+      <div className="bp-half">{first.map(render)}</div>
+      <div className="bp-half">{second.map(render)}</div>
     </div>
+  );
+}
+
+// A list longer than a page comes as several groups (pageGroups), each
+// printed as a block of its own with its own two halves, so the list reads
+// straight on from page to page. `budget`: what a column holds under the
+// section's heading (printBudget).
+function listBlocks<T>(
+  items: T[],
+  weight: (item: T) => number,
+  render: (item: T) => ReactNode,
+  budget: number
+): ReactNode[] {
+  return pageGroups(items, weight, budget).map((group, i) => (
+    <Halves key={i} items={group} weight={weight} render={render} />
   ));
+}
+
+// The warning mark and colour, as a caution banner on the screen.
+function Caution({ children }: { children: ReactNode }) {
+  return (
+    <p className="bp-caution">
+      <span className="bp-mark">⚠</span>
+      {children}
+    </p>
+  );
 }
 
 // One section: its emoji and title, its summary, then the list — or the
 // screen's empty line, or "Could not be loaded" when its part is null.
+// Every block is kept whole on a page (break-inside: avoid), and the title
+// and summary are INSIDE the first block, so they are never left at the
+// foot of a page without it in any browser (Safari and Firefox do not keep
+// a heading with what follows it). Every block after the first is headed
+// "Herbal orders, continued · Mon, Dec 7".
 function Story({
   section,
   title,
+  day,
   summary,
   keptFrom,
   loaded,
   empty,
   caution,
-  whole,
-  children,
+  blocks,
 }: {
   section: SectionKey;
   title: string;
+  day: string;
   summary: string;
   keptFrom: string | null;
   loaded: boolean;
   empty: string | null;
   caution?: string;
-  // One page-sized block (or none): the section is kept whole on a page. A
-  // longer one may break between its blocks.
-  whole: boolean;
-  children?: ReactNode;
+  // The list's page-sized blocks (none for an empty list).
+  blocks: ReactNode[];
 }) {
   const look = SECTION_LOOK[section];
+  const [first, ...rest] = loaded && empty === null ? blocks : [];
   return (
-    <section
-      className={`bp-story ${whole ? "bp-story-whole" : ""} ${COLOUR[section]}`}
-    >
-      <h2 className="bp-serif">
-        <span className="bp-emoji" aria-hidden="true">
-          {look.emoji}
-        </span>
-        {title}
-      </h2>
-      {loaded && summary && <p className="bp-deck">{summary}</p>}
-      {loaded && keptFrom !== null && (
-        <p className="bp-kept">From {clinicTime(Date.parse(keptFrom))}.</p>
-      )}
-      {loaded && caution && <p className="bp-deck">{caution}</p>}
-      {!loaded ? (
-        <p className="bp-empty">{PART_NOT_LOADED}</p>
-      ) : empty !== null ? (
-        <p className="bp-empty">{empty}</p>
-      ) : (
-        children
-      )}
+    <section className={`bp-story ${COLOUR[section]}`}>
+      <div className="bp-block">
+        <h2 className="bp-serif">
+          <span className="bp-emoji" aria-hidden="true">
+            {look.emoji}
+          </span>
+          {title}
+        </h2>
+        {loaded && summary && <p className="bp-deck">{summary}</p>}
+        {loaded && keptFrom !== null && (
+          <p className="bp-kept">{keptLine(keptFrom)}</p>
+        )}
+        {loaded && caution && <Caution>{caution}</Caution>}
+        {!loaded ? (
+          <p className="bp-empty">{PART_NOT_LOADED}</p>
+        ) : empty !== null ? (
+          <p className="bp-empty">{empty}</p>
+        ) : (
+          first
+        )}
+      </div>
+      {rest.map((block, i) => (
+        <div key={i} className="bp-block">
+          <p className="bp-continued">{continuedLine(title, day)}</p>
+          {block}
+        </div>
+      ))}
     </section>
   );
 }
@@ -368,9 +367,8 @@ export default function BriefPrint({
   const newPatients = today?.newPatients ?? [];
   const visits = today?.visits ?? [];
   const orders = herbal?.orders ?? [];
-  const newPatientGroups = pageGroups(newPatients, newPatientWeight);
-  const visitGroups = pageGroups(visits, visitWeight);
-  const orderGroups = pageGroups(orders, orderWeight);
+  const herbalCaution =
+    herbal && !herbal.complete ? HERBAL_INCOMPLETE : undefined;
   const titles = {
     newPatients: `${SECTION_LOOK.newPatients.title} today`,
     visits: SECTION_LOOK.visits.title,
@@ -379,7 +377,7 @@ export default function BriefPrint({
 
   return (
     <div className="bp-sheet">
-      <style>{PAGE_RULE}</style>
+      <style>{pageRule(reply.day)}</style>
 
       <div className="bp-top">
         {/* Not a <header>: the site's print rules hide every header
@@ -391,10 +389,16 @@ export default function BriefPrint({
             <span>{asOfLine(reply.fetchedAt)}</span>
           </div>
           <h1 className="bp-serif">The Daily Brief</h1>
-          <div className="bp-date">{paperDate(reply.day)}</div>
+          <div className="bp-date">{dayTitle(reply.day, true)}</div>
         </div>
 
-        {goals !== null && (
+        {/* The goals as saved — never a half-typed edit; a read that
+            failed says so, as the screen does. */}
+        {goals === null ? (
+          <p className="bp-goals-failed">
+            {GOALS_NOT_LOADED} See the dashboard.
+          </p>
+        ) : (
           <section className="bp-goals" aria-label="Goals">
             {goals.map((goal) => (
               <div key={goal.period} className="bp-goal">
@@ -425,71 +429,66 @@ export default function BriefPrint({
             </div>
           ))}
         </section>
-        {today && !today.complete && (
-          <p className="bp-caution">{TODAY_INCOMPLETE}</p>
-        )}
+        {today && !today.complete && <Caution>{TODAY_INCOMPLETE}</Caution>}
       </div>
 
       <div className="bp-stories">
         <Story
           section="newPatients"
           title={titles.newPatients}
+          day={reply.day}
           summary={newPatientsSummary(newPatients)}
           keptFrom={todayFrom}
           loaded={today !== null}
           empty={newPatients.length === 0 ? EMPTY_LINE.newPatients : null}
-          whole={newPatientGroups.length <= 1}
-        >
-          <Blocks
-            groups={newPatientGroups}
-            weight={newPatientWeight}
-            render={(row) => <NewPatientItem key={row.id} row={row} />}
-            title={titles.newPatients}
-          />
-        </Story>
+          blocks={listBlocks(
+            newPatients,
+            personPrintWeight,
+            (row) => (
+              <NewPatientItem key={row.id} row={row} />
+            ),
+            printBudget({ kept: todayFrom !== null, caution: false })
+          )}
+        />
 
         <Story
           section="visits"
           title={titles.visits}
+          day={reply.day}
           summary={visitsSummary(visits)}
           keptFrom={todayFrom}
           loaded={today !== null}
           empty={visits.length === 0 ? EMPTY_LINE.visits : null}
-          whole={visitGroups.length <= 1}
-        >
-          <Blocks
-            groups={visitGroups}
-            weight={visitWeight}
-            render={(row) => <VisitItem key={row.id} row={row} />}
-            title={titles.visits}
-          />
-        </Story>
+          blocks={listBlocks(
+            visits,
+            personPrintWeight,
+            (row) => (
+              <VisitItem key={row.id} row={row} />
+            ),
+            printBudget({ kept: todayFrom !== null, caution: false })
+          )}
+        />
 
         <Story
           section="herbal"
           title={titles.herbal}
+          day={reply.day}
           summary={herbalSummary(orders)}
           keptFrom={herbalFrom}
           loaded={herbal !== null}
           // An incomplete list with no order read says that, never "none
           // open" — as on the screen.
-          empty={
-            orders.length === 0 && herbal?.complete !== false
-              ? EMPTY_LINE.herbal
-              : null
-          }
-          caution={herbal && !herbal.complete ? HERBAL_INCOMPLETE : undefined}
-          whole={orderGroups.length <= 1}
-        >
-          {orders.length > 0 && (
-            <Blocks
-              groups={orderGroups}
-              weight={orderWeight}
-              render={(order) => <OrderItem key={order.id} order={order} />}
-              title={titles.herbal}
-            />
+          empty={herbalEmptyLine(herbal)}
+          caution={herbalCaution}
+          blocks={listBlocks(
+            orders,
+            orderPrintWeight,
+            (order) => (
+              <OrderItem key={order.id} order={order} />
+            ),
+            printBudget({ kept: herbalFrom !== null, caution: !!herbalCaution })
           )}
-        </Story>
+        />
       </div>
     </div>
   );

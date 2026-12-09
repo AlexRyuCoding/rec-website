@@ -37,12 +37,10 @@
   html[data-print="brief"] body {
     background: #fff !important;
   }
-  /* The page's wrappers neither pad nor stretch the sheet: the @page
-     margins are the only margins. */
-  html[data-print="brief"] .min-h-screen {
+  /* The page's wrappers (data-print-flat in page.tsx) neither pad nor
+     stretch the sheet: the @page margins are the only margins. */
+  html[data-print="brief"] [data-print-flat] {
     min-height: 0 !important;
-  }
-  html[data-print="brief"] main {
     max-width: none !important;
     margin: 0 !important;
     padding: 0 !important;
@@ -221,10 +219,21 @@
     line-height: 1.25;
     letter-spacing: -0.01em;
   }
+  /* A caution (a list that is not whole): the warning's mark and colour,
+     as a caution banner on the screen. */
   html[data-print="brief"] .bp-caution {
     margin-top: 6pt;
     font-size: 11pt;
-    font-weight: 600;
+    font-weight: 700;
+    color: var(--bp-warn);
+  }
+  /* The goals could not be loaded: said, in the goals' place. */
+  html[data-print="brief"] .bp-goals-failed {
+    margin-top: 10pt;
+    padding-bottom: 7pt;
+    border-bottom: 1pt solid var(--bp-rule);
+    font-size: 12.5pt;
+    font-style: italic;
   }
 
   /* Each section's colour (identity, never status) */
@@ -252,27 +261,27 @@
   /* ---- The stories ----
      A section stays together on one page: if it does not fit in what is
      left of a page, the whole section starts on the next one. Only a
-     section longer than a whole page is split — and then between two
-     people or two orders, never through one. The two columns are two real
-     halves of the list (twoHalves), not CSS columns, so the browser knows
-     the section's true height. */
+     section longer than a whole page is split (pageGroups) — and then
+     between two blocks, never through a person or an order. The two
+     columns are two real halves of the list (twoHalves), not CSS columns,
+     so the browser knows the section's true height. */
   html[data-print="brief"] .bp-stories {
     margin-top: 10pt;
   }
   html[data-print="brief"] .bp-story {
     margin-bottom: 11pt;
   }
-  /* A section of one page-sized block is kept whole. A longer one
-     (pageGroups) may break, but only between its blocks: each block is
-     kept whole and has its own two halves, so the list reads straight on
-     from page to page; every block after the first is headed by a small
-     "…, continued" line in the section's colour. */
-  html[data-print="brief"] .bp-story-whole,
+  /* Every block is kept whole. The section's title, summary, kept line
+     and caution are INSIDE its first block, so they always go with it — a
+     plain `break-after: avoid` would not hold them in Safari or Firefox.
+     A section of one block is kept whole; a longer one breaks only between
+     its blocks, and every block after the first is headed by a small
+     "…, continued · Mon, Dec 7" line in the section's colour. */
   html[data-print="brief"] .bp-block {
     break-inside: avoid;
   }
   html[data-print="brief"] .bp-continued {
-    margin-top: 8pt;
+    padding-top: 8pt;
     padding-bottom: 2pt;
     border-bottom: 1pt solid var(--bp-c);
     color: var(--bp-c);
@@ -280,11 +289,6 @@
     font-weight: 700;
     letter-spacing: 0.06em;
     text-transform: uppercase;
-    break-after: avoid;
-  }
-  html[data-print="brief"] .bp-story h2,
-  html[data-print="brief"] .bp-story .bp-deck {
-    break-after: avoid;
   }
   html[data-print="brief"] .bp-story h2 {
     font-weight: 400;
@@ -393,7 +397,8 @@
     border-left: 3pt solid var(--bp-c);
     background: var(--bp-note-bg);
     font-size: 11.5pt;
-    white-space: pre-line;
+    /* As on the screen: a note's own line breaks and indentation stay. */
+    white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
   html[data-print="brief"] .bp-note p + p {

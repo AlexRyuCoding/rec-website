@@ -8,7 +8,13 @@ import Banner from "../ui/Banner";
 import Button from "../ui/Button";
 import { fieldClass } from "../ui/styles";
 import BriefSection, { WRAP } from "./BriefSection";
-import { goalChangedLine, goalLengthLine } from "./brief-look";
+import {
+  GOAL_PERIOD_WORDS,
+  goalChangedLine,
+  goalLengthLine,
+  goalPeriodLabel,
+  GOALS_NOT_LOADED,
+} from "./brief-look";
 
 // The Daily Brief's three goals — this month, this week, today — written
 // by staff and shared by everyone on the dashboard. They load by
@@ -22,11 +28,11 @@ import { goalChangedLine, goalLengthLine } from "./brief-look";
 // replaces nor closes — and after Cancel the newest goal shows. A re-read
 // that fails leaves the goals on the page and says so quietly.
 
-const PERIOD_WORDS: Record<GoalPeriod, { label: string; none: string }> = {
-  month: { label: "This month", none: "No goal written for this month." },
-  week: { label: "This week", none: "No goal written for this week." },
-  day: { label: "Today", none: "No goal written for today." },
-};
+// "This month" over a goal; "No goal written for this month." for none.
+const periodWords = (period: GoalPeriod) => ({
+  label: goalPeriodLabel(period),
+  none: `No goal written for ${GOAL_PERIOD_WORDS[period]}.`,
+});
 
 interface Draft {
   text: string;
@@ -65,7 +71,7 @@ function GoalEditor({
         maxLength={GOAL_MAX}
         // While saving, what is typed would be lost when the save lands.
         readOnly={draft.saving}
-        aria-label={`Goal for ${PERIOD_WORDS[period].label.toLowerCase()}`}
+        aria-label={`Goal for ${periodWords(period).label.toLowerCase()}`}
         onChange={(e) => onChange(e.target.value)}
         className={`${fieldClass} ui-fade-in min-h-[92px] w-full resize-y text-[17px] leading-snug`}
       />
@@ -110,9 +116,10 @@ export default function BriefGoals({
   onGoals,
 }: {
   refreshKey: number;
-  // Told the goals on screen whenever they change, for the printed brief;
-  // null = they could not be loaded (or are not loaded yet).
-  onGoals?: (goals: Goal[] | null) => void;
+  // Told the goals on screen whenever they change, for the printed brief:
+  // the SAVED goals (never what is being typed in an open box); null = they
+  // could not be loaded; undefined = no answer yet.
+  onGoals?: (goals: Goal[] | null | undefined) => void;
 }) {
   const [goals, setGoals] = useState<Goal[] | null>(null);
   // The last read failed (with goals on the page, they stay, and a quiet
@@ -171,9 +178,11 @@ export default function BriefGoals({
     }
   }, []);
 
+  // Goals on the page stay on the paper when a re-read fails, as they stay
+  // on the screen.
   useEffect(() => {
-    onGoals?.(goals);
-  }, [goals, onGoals]);
+    onGoals?.(goals ?? (failed ? null : undefined));
+  }, [goals, failed, onGoals]);
 
   // On first showing, and on every pressed Refresh of the brief.
   useEffect(() => {
@@ -276,7 +285,7 @@ export default function BriefGoals({
       section="goals"
       summary="What we are working toward"
       state={goals ? "ok" : failed ? "failed" : "loading"}
-      failedText="The goals could not be loaded."
+      failedText={GOALS_NOT_LOADED}
       onRetry={() => void load()}
       retrying={reading}
     >
@@ -291,7 +300,7 @@ export default function BriefGoals({
       {goals && (
         <div className="grid min-[761px]:grid-cols-3">
           {goals.map((goal) => {
-            const words = PERIOD_WORDS[goal.period];
+            const words = periodWords(goal.period);
             const draft = drafts[goal.period];
             return (
               <div

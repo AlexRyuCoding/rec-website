@@ -9,8 +9,8 @@ import { Pill } from "../ui/StatusPill";
 import BriefSection, { NoteBox, WRAP } from "./BriefSection";
 import {
   dueLook,
-  EMPTY_LINE,
   HERBAL_INCOMPLETE,
+  herbalEmptyLine,
   herbalSummary,
   NO_TASK_NOTE,
   orderTags,
@@ -29,6 +29,7 @@ const DUE_TONE = {
   late: "text-ui-st-open",
   today: "text-ui-st-called",
   plain: "",
+  none: "",
 } as const;
 
 function Order({
@@ -144,11 +145,7 @@ export default function BriefHerbal({
         )
       }
       // An incomplete list with no order read says that, never "none open".
-      empty={
-        orders.length === 0 && herbal?.complete !== false
-          ? EMPTY_LINE.herbal
-          : undefined
-      }
+      empty={herbalEmptyLine(herbal) ?? undefined}
       foot="Every open “Herbal Med” task in Practice Better, soonest due first. Tick the task there when the order is done and it leaves this list."
       onRetry={onRetry}
       retrying={retrying}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { BriefReply } from "@/lib/brief-server";
+import type { BriefPerson, BriefReply } from "@/lib/brief-server";
 import type { FormsAnswer, HerbalOrder, VisitFlag } from "@/lib/brief";
 import type { Goal } from "@/lib/brief-goals-server";
 import type { PillLook } from "../ui/StatusPill";
@@ -8,18 +8,33 @@ import {
   REFRESH_REST_MS,
   SECTION_LOOK,
   asOfLine,
+  continuedLine,
+  cssString,
+  dayTitle,
+  dueLineOnPaper,
   dueLook,
   formsLook,
   glanceTiles,
+  GOAL_PERIOD_WORDS,
   goalChangedLine,
   goalLengthLine,
+  goalPeriodLabel,
+  GOALS_NOT_LOADED,
+  EMPTY_LINE,
+  herbalEmptyLine,
   herbalSummary,
+  keptLine,
   mergeBrief,
   newPatientsSummary,
+  orderPrintWeight,
   orderTags,
+  pageFootContent,
   pageGroups,
+  personPrintWeight,
   PRINT_GROUP_BUDGET,
+  printBudget,
   printedPatientIds,
+  serviceLine,
   twoHalves,
   visitLook,
   visitsSummary,
@@ -275,12 +290,15 @@ describe("dueLook", () => {
       tone: "plain",
     });
   });
-  it("none", () => {
+  it("none: a tone of its own, so nothing else has to re-decide it", () => {
     expect(dueLook({ due: null, dueInDays: null })).toEqual({
       main: "No due date",
       sub: "none found in the note",
-      tone: "plain",
+      tone: "none",
     });
+    // A day without its count (or the other way round) is no due date.
+    expect(dueLook({ due: "2026-12-09", dueInDays: null }).tone).toBe("none");
+    expect(dueLook({ due: null, dueInDays: 2 }).tone).toBe("none");
   });
 });
 
@@ -896,25 +914,32 @@ describe("printedPatientIds", () => {
 describe("pageGroups", () => {
   const byValue = (n: number) => n;
 
-  it("a list within the budget is one group", () => {
-    expect(pageGroups([8, 8, 8], byValue, 48)).toEqual([[8, 8, 8]]);
-    expect(pageGroups([8, 8, 8, 8, 8, 8], byValue, 48)).toEqual([
+  it("a list whose taller half fits the budget is one group", () => {
+    expect(pageGroups([8, 8, 8], byValue, 16)).toEqual([[8, 8, 8]]);
+    // 24 | 24: each half exactly the budget.
+    expect(pageGroups([8, 8, 8, 8, 8, 8], byValue, 24)).toEqual([
       [8, 8, 8, 8, 8, 8],
     ]);
   });
 
-  it("closes a group before the item that would take it over the budget", () => {
+  it("closes a group before the item that would make its taller half too tall", () => {
     const twelve = Array.from({ length: 12 }, (_, i) => ({ i, w: 8 }));
-    const groups = pageGroups(twelve, (item) => item.w, 48);
+    const groups = pageGroups(twelve, (item) => item.w, 24);
     expect(groups.map((g) => g.map((item) => item.i))).toEqual([
       [0, 1, 2, 3, 4, 5],
       [6, 7, 8, 9, 10, 11],
     ]);
   });
 
-  it("an item heavier than the budget is a group by itself", () => {
-    expect(pageGroups([8, 8, 60, 8], byValue, 48)).toEqual([[8, 8], [60], [8]]);
-    expect(pageGroups([60], byValue, 48)).toEqual([[60]]);
+  it("weighs the halves, not the sum: three tall items do not fit two columns", () => {
+    // Sum 30 would fit two columns of 16; but no split of 10, 10, 10 makes
+    // both halves 16 or less.
+    expect(pageGroups([10, 10, 10], byValue, 16)).toEqual([[10, 10], [10]]);
+  });
+
+  it("an item taller than the budget is a group by itself", () => {
+    expect(pageGroups([8, 8, 60, 8], byValue, 24)).toEqual([[8, 8], [60], [8]]);
+    expect(pageGroups([60], byValue, 24)).toEqual([[60]]);
   });
 
   it("an empty list is no groups", () => {
@@ -922,12 +947,336 @@ describe("pageGroups", () => {
   });
 
   it("keeps the order, and uses PRINT_GROUP_BUDGET by default", () => {
-    const items = [5, 30, 7, 20, 2, 40, 1, 3, 25];
+    const items = [50, 300, 70, 200, 20, 400, 10, 30, 250, 700];
     const groups = pageGroups(items, byValue);
     expect(groups.flat()).toEqual(items);
     for (const group of groups) {
-      const sum = group.reduce((a, b) => a + b, 0);
-      expect(group.length === 1 || sum <= PRINT_GROUP_BUDGET).toBe(true);
+      const [a, b] = twoHalves(group, byValue);
+      const taller = Math.max(
+        a.reduce((x, y) => x + y, 0),
+        b.reduce((x, y) => x + y, 0)
+      );
+      expect(group.length === 1 || taller <= PRINT_GROUP_BUDGET).toBe(true);
     }
+  });
+});
+
+// ---- The paper's weights, against what a page was SEEN to hold ----
+// (Chromium's print, 2026-12-09: brief-look.ts, "How tall a person or an
+// order is on paper".)
+
+const FIVE_LINE_NOTE =
+  "Date Ordered: MON 11/30/26\nFull Med - Powder\nPaid: $120 on MON 11/30/26\nBalance: $120\nDue: FRI 12/04/26";
+
+// n orders with five-line notes, the walk's mix: overdue and owing, due
+// today with a signed receipt, due in 2 days and owing, due in 5 days.
+const fiveLineOrders = (n: number): HerbalOrder[] =>
+  Array.from({ length: n }, (_, i) => {
+    const kind = i % 4;
+    return order({
+      id: `t${i}`,
+      name: `Patient Number${i}`,
+      note: FIVE_LINE_NOTE,
+      due: ["2026-12-04", "2026-12-07", "2026-12-09", "2026-12-12"][kind],
+      dueInDays: [-3, 0, 2, 5][kind],
+      owesCents: kind === 0 || kind === 2 ? 12000 : null,
+      receiptSigned: kind === 1,
+    });
+  });
+
+const newPatient = (
+  i: number,
+  over: Partial<BriefPerson & { forms: FormsAnswer }> = {}
+) => ({
+  id: `s${i}`,
+  at: "2026-12-07T17:00:00Z",
+  patientId: null,
+  name: `Ann Lee${i}`,
+  service: "Initial Visit",
+  practitioner: "Dr. Park",
+  forms: { status: "complete" } as FormsAnswer,
+  ...over,
+});
+
+const visitRow = (
+  over: Partial<
+    BriefPerson & { flags: VisitFlag[]; internalNotes: string[] }
+  > = {}
+) => ({
+  id: "v1",
+  at: "2026-12-07T17:00:00Z",
+  patientId: null,
+  name: "Ann Lee",
+  service: "Insurance 🏥 Follow Up Visit",
+  practitioner: "Dr. Park",
+  flags: [flag("approval", "last", 12, 12)],
+  internalNotes: [] as string[],
+  ...over,
+});
+
+const LONG_SERVICE = "Worker's Compensation 👷⚠️ Initial Visit";
+
+describe("the paper's page budget", () => {
+  const groupsOf = <T>(items: T[], weight: (item: T) => number) =>
+    pageGroups(items, weight).map((g) => g.length);
+
+  it("7 and 8 herbal orders with five-line notes are ONE group (a page holds eight)", () => {
+    expect(groupsOf(fiveLineOrders(7), orderPrintWeight)).toEqual([7]);
+    expect(groupsOf(fiveLineOrders(8), orderPrintWeight)).toEqual([8]);
+  });
+
+  it("9 and 12 such orders are two groups, the first a full page", () => {
+    expect(groupsOf(fiveLineOrders(9), orderPrintWeight)).toEqual([8, 1]);
+    expect(groupsOf(fiveLineOrders(12), orderPrintWeight)).toEqual([8, 4]);
+  });
+
+  it("13 new patients with a long service name and a pill are one group; 15 are two", () => {
+    // Seen: thirteen and fourteen such people print on one page, seven a
+    // column (605 pt of the 654 under the heading); fifteen do not.
+    const people = (n: number) =>
+      Array.from({ length: n }, (_, i) =>
+        newPatient(i, {
+          service: LONG_SERVICE,
+          practitioner: "Dr. Ryu",
+          forms: { status: i % 2 ? "none_sent" : "complete" },
+        })
+      );
+    expect(groupsOf(people(13), personPrintWeight)).toEqual([13]);
+    expect(groupsOf(people(15), personPrintWeight)).toEqual([14, 1]);
+  });
+
+  it("8 ordinary new patients are one group", () => {
+    const people = Array.from({ length: 8 }, (_, i) => newPatient(i));
+    expect(groupsOf(people, personPrintWeight)).toEqual([8]);
+  });
+
+  it("a single 2,000-character note is a group by itself", () => {
+    const orders = fiveLineOrders(3);
+    orders.splice(1, 0, order({ id: "long", note: "x ".repeat(1000) }));
+    expect(groupsOf(orders, orderPrintWeight)).toEqual([1, 1, 2]);
+  });
+
+  it("is a US Letter page less the margins and a section's heading", () => {
+    expect(PRINT_GROUP_BUDGET).toBeCloseTo((11 - 0.5 - 0.7) * 72 - 52);
+  });
+
+  it("a kept part's sentence and a caution leave less room", () => {
+    expect(printBudget({ kept: false, caution: false })).toBe(
+      PRINT_GROUP_BUDGET
+    );
+    expect(printBudget({ kept: true, caution: false })).toBe(
+      PRINT_GROUP_BUDGET - 20
+    );
+    expect(printBudget({ kept: true, caution: true })).toBe(
+      PRINT_GROUP_BUDGET - 42
+    );
+    // Eight five-line orders under a kept sentence and a caution no longer
+    // fit one page, and say so by becoming two groups.
+    expect(
+      pageGroups(
+        fiveLineOrders(8),
+        orderPrintWeight,
+        printBudget({ kept: true, caution: true })
+      ).length
+    ).toBe(2);
+  });
+});
+
+describe("personPrintWeight", () => {
+  it("a service line that wraps (over about 38 characters) is a line more", () => {
+    const short = personPrintWeight(newPatient(1));
+    const long = personPrintWeight(
+      newPatient(1, { service: LONG_SERVICE, practitioner: "Dr. Ryu" })
+    );
+    expect(long - short).toBeCloseTo(15.5);
+  });
+
+  it("no service and no practitioner: no line", () => {
+    const none = personPrintWeight(
+      newPatient(1, { service: null, practitioner: null })
+    );
+    expect(personPrintWeight(newPatient(1)) - none).toBeCloseTo(15.5);
+  });
+
+  it("each missing form is a line, a long one two", () => {
+    const missing = (forms: string[]) =>
+      personPrintWeight(newPatient(1, { forms: { status: "missing", forms } }));
+    expect(missing(["Intake", "Consent"]) - missing(["Intake"])).toBe(16);
+    expect(
+      missing([
+        "Intake",
+        "Arbitration Agreement And Acupuncture Informed Consent",
+      ]) - missing(["Intake"])
+    ).toBe(32);
+  });
+
+  it("each visit flag is a pill of its own; a long label wraps to two lines", () => {
+    const one = personPrintWeight(
+      visitRow({ flags: [flag("approval", "last", 1, 1)] })
+    );
+    const two = personPrintWeight(
+      visitRow({
+        flags: [flag("approval", "last", 1, 1), flag("year", "one_left", 1, 2)],
+      })
+    );
+    // "⚠ Last approved visit · 1 of 1": two lines in its pill.
+    expect(two - one).toBe(4 + 20 + 15);
+  });
+
+  it("each line of a note counts, and a long line once for each line it wraps to", () => {
+    const notes = (internalNotes: string[]) =>
+      personPrintWeight(visitRow({ internalNotes }));
+    expect(notes(["a\nb\nc"]) - notes(["a"])).toBe(32);
+    expect(notes(["x".repeat(60)]) - notes(["a"])).toBe(32);
+    // Two notes in one box: the rule between them.
+    expect(notes(["a", "b"]) - notes(["a"])).toBe(16 + 9);
+    expect(notes([])).toBeLessThan(notes(["a"]));
+  });
+
+  it("matches what was measured, a little high", () => {
+    // Measured in Chromium: 86.5 pt (long service, a pill), 70.6 (short).
+    const long = personPrintWeight(
+      newPatient(1, { service: LONG_SERVICE, practitioner: "Dr. Ryu" })
+    );
+    expect(long).toBeGreaterThanOrEqual(86.5);
+    expect(long).toBeLessThan(86.5 * 1.08);
+    const short = personPrintWeight(newPatient(1));
+    expect(short).toBeGreaterThanOrEqual(70.6);
+    expect(short).toBeLessThan(70.6 * 1.08);
+  });
+});
+
+describe("orderPrintWeight", () => {
+  it("one row of pills, or two when they do not fit beside each other", () => {
+    const [overdueOwes, todayReceipt, laterOwes, later] =
+      fiveLineOrders(4).map(orderPrintWeight);
+    // Measured: 169.5, 146.1, 166.7, 142.5 pt.
+    expect(todayReceipt).toBe(later);
+    expect(overdueOwes - todayReceipt).toBe(24);
+    expect(laterOwes - later).toBe(24);
+    for (const [estimate, measured] of [
+      [overdueOwes, 169.5],
+      [todayReceipt, 146.1],
+      [laterOwes, 166.7],
+      [later, 142.5],
+    ]) {
+      expect(estimate).toBeGreaterThanOrEqual(measured);
+      expect(estimate).toBeLessThan(measured * 1.08);
+    }
+  });
+
+  it("an order with no note still prints a line for it", () => {
+    const none = orderPrintWeight(order({ note: null }));
+    const one = orderPrintWeight(order({ note: "Half Med" }));
+    expect(none).toBe(one);
+  });
+
+  it("a long name wraps", () => {
+    expect(
+      orderPrintWeight(order({ name: "Maria Guadalupe Santos-Hernandez" })) -
+        orderPrintWeight(order())
+    ).toBe(18);
+  });
+});
+
+describe("dueLineOnPaper", () => {
+  it("says each due date in the screen's words, with its tone", () => {
+    expect(dueLineOnPaper({ due: "2026-12-04", dueInDays: -3 })).toEqual({
+      tone: "late",
+      main: "Overdue",
+      rest: "— was due Fri, Dec 4",
+    });
+    expect(dueLineOnPaper({ due: "2026-12-07", dueInDays: 0 })).toEqual({
+      tone: "today",
+      main: "Due today",
+      rest: "",
+    });
+    expect(dueLineOnPaper({ due: "2026-12-09", dueInDays: 2 })).toEqual({
+      tone: "plain",
+      main: "Due Wed, Dec 9",
+      rest: "(in 2 days)",
+    });
+    expect(dueLineOnPaper({ due: null, dueInDays: null })).toEqual({
+      tone: "none",
+      main: "No due date",
+      rest: "(none found in the note)",
+    });
+  });
+
+  it("never says 'Due No due date', whatever half of a date is missing", () => {
+    for (const o of [
+      { due: "2026-12-09", dueInDays: null },
+      { due: null, dueInDays: 2 },
+      { due: null, dueInDays: null },
+    ]) {
+      const line = dueLineOnPaper(o);
+      expect(line.main).toBe("No due date");
+      expect(line.tone).toBe(dueLook(o).tone);
+    }
+  });
+});
+
+describe("the paper's words", () => {
+  it("a kept part says when its list is from, in a sentence", () => {
+    expect(keptLine("2026-12-07T15:42:00Z")).toBe(
+      "This list is from 7:42 am; it could not be updated."
+    );
+  });
+
+  it("a later block says whose list it continues, and the day", () => {
+    expect(continuedLine("Herbal orders", "2026-12-07")).toBe(
+      "Herbal orders, continued · Mon, Dec 7"
+    );
+  });
+
+  it("the page's foot: the day and the page count", () => {
+    expect(pageFootContent("2026-12-07")).toBe(
+      '"Daily Brief · Mon, Dec 7 · Page " counter(page) " of " counter(pages)'
+    );
+  });
+
+  it("a CSS string cannot be ended by what it holds", () => {
+    expect(cssString('a "b" \\ c')).toBe('"a \\"b\\" \\\\ c"');
+    expect(cssString("one\ntwo\r\nthree")).toBe('"one two three"');
+  });
+
+  it("the goals that could not be loaded: the screen's sentence", () => {
+    expect(GOALS_NOT_LOADED).toBe("The goals could not be loaded.");
+  });
+});
+
+describe("shared by the screen and the paper", () => {
+  it("dayTitle: the screen's title, and the paper's band with the year", () => {
+    expect(dayTitle("2026-12-07")).toBe("Monday, December 7");
+    expect(dayTitle("2026-12-07", true)).toBe("Monday, December 7, 2026");
+    expect(dayTitle("2027-01-01")).toBe("Friday, January 1");
+  });
+
+  it("serviceLine: what and with whom, whichever is known", () => {
+    const p = (service: string | null, practitioner: string | null) =>
+      serviceLine({ service, practitioner });
+    expect(p("Initial Visit", "Dr. Park")).toBe("Initial Visit · Dr. Park");
+    expect(p("Initial Visit", null)).toBe("Initial Visit");
+    expect(p(null, "Dr. Park")).toBe("Dr. Park");
+    expect(p("", null)).toBe("");
+  });
+
+  it("goal periods: one set of words", () => {
+    expect(GOAL_PERIOD_WORDS).toEqual({
+      month: "this month",
+      week: "this week",
+      day: "today",
+    });
+    expect(goalPeriodLabel("month")).toBe("This month");
+    expect(goalPeriodLabel("week")).toBe("This week");
+    expect(goalPeriodLabel("day")).toBe("Today");
+  });
+
+  it("herbalEmptyLine: 'none open' only for a whole, empty list", () => {
+    expect(herbalEmptyLine({ orders: [], complete: true })).toBe(
+      EMPTY_LINE.herbal
+    );
+    expect(herbalEmptyLine({ orders: [], complete: false })).toBeNull();
+    expect(herbalEmptyLine({ orders: [order()], complete: true })).toBeNull();
   });
 });

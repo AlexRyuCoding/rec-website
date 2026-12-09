@@ -21,6 +21,7 @@ import BriefPrint from "./BriefPrint";
 import BriefSection, { NoteBox, SectionChip, WRAP } from "./BriefSection";
 import {
   clinicTime,
+  dayTitle,
   EMPTY_LINE,
   formsLook,
   glanceTiles,
@@ -29,6 +30,7 @@ import {
   printedPatientIds,
   REFRESH_MS,
   REFRESH_REST_MS,
+  serviceLine,
   TODAY_INCOMPLETE,
   visitLook,
   visitsSummary,
@@ -78,18 +80,6 @@ const PB_DOWN: Failure = {
 // Times and days are the clinic's, whatever the computer's clock says.
 const clock = (iso: string) => clinicTime(Date.parse(iso));
 
-// A YYYY-MM-DD clinic day as "Monday, December 7" — read as that calendar
-// day, so it cannot slip a day in another timezone.
-const dayTitle = (day: string) => {
-  const [y, m, d] = day.split("-").map(Number);
-  return new Date(Date.UTC(y, m - 1, d, 12)).toLocaleDateString("en-US", {
-    timeZone: "UTC",
-    weekday: "long",
-    month: "long",
-    day: "numeric",
-  });
-};
-
 // One person of New patients or Approved visits: the time, the name, what
 // the visit is and with whom, the pills, and then what the pills are about.
 function PersonRow({
@@ -101,9 +91,7 @@ function PersonRow({
   tags: ReactNode;
   children?: ReactNode;
 }) {
-  const sub = [person.service, person.practitioner]
-    .filter((part): part is string => !!part)
-    .join(" · ");
+  const sub = serviceLine(person);
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-x-3.5 gap-y-1 border-t border-ui-line px-[18px] py-3.5 first:border-t-0 min-[761px]:grid-cols-[84px_minmax(0,1fr)]">
       <div className="whitespace-nowrap pt-px text-base font-semibold tabular-nums">
@@ -261,8 +249,10 @@ export default function BriefPanel({
   const [resting, setResting] = useState(false);
   // Bumped by a pressed Refresh: the goals are read again too.
   const [goalsKey, setGoalsKey] = useState(0);
-  // The goals on screen, for the paper (null = not loaded).
-  const [goals, setGoals] = useState<Goal[] | null>(null);
+  // The goals on screen, for the paper: undefined until they have
+  // answered, null when they could not be loaded. Print waits for them as
+  // well as for the brief, so a print never drops them silently.
+  const [goals, setGoals] = useState<Goal[] | null | undefined>(undefined);
   // When the last print was written to the audit log (this computer's clock).
   const lastPrintRef = useRef(0);
 
@@ -357,15 +347,17 @@ export default function BriefPanel({
     };
   }, [active, load]);
 
-  // The paper (BriefPrint): while this tab is on show with a brief on it,
-  // <html> carries data-print="brief", so a print — from the Print button
-  // or the browser's own Print command — is the brief on paper; and each
-  // print is written to the audit log just before it happens. Without the
-  // attribute (another tab, no brief yet) printing is as it always was.
+  // The paper (BriefPrint): while this tab is on show with a brief on it
+  // and the goals have answered (loaded or failed), <html> carries
+  // data-print="brief", so a print — from the Print button or the
+  // browser's own Print command — is the brief on paper; and each print is
+  // written to the audit log just before it happens. Without the attribute
+  // (another tab, no brief yet, goals not yet answered) printing is as it
+  // always was.
   // The row is sent and not waited for: the print is never held up or
   // stopped by it, and a refused row (signed out, locked) is left to the
   // page's next request to deal with.
-  const printable = active && shown !== null;
+  const printable = active && shown !== null && goals !== undefined;
   useEffect(() => {
     if (!printable) return;
     const html = document.documentElement;
@@ -437,7 +429,7 @@ export default function BriefPanel({
           <Button
             variant="quiet"
             onClick={() => window.print()}
-            disabled={shown === null}
+            disabled={shown === null || goals === undefined}
             aria-label="Print the brief"
           >
             <Printer aria-hidden className="size-4" />

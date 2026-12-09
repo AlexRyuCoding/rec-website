@@ -159,8 +159,14 @@ export default function AdminDashboard() {
   // every tab at once.
   const panel = entered ? "ui-enter" : undefined;
 
+  // data-print-flat: on the printed Daily Brief these wrappers neither pad
+  // nor stretch the sheet (brief-print.css); printing any other tab is
+  // unchanged.
   return (
-    <div className="min-h-screen text-[15px] leading-normal text-ui-text">
+    <div
+      data-print-flat=""
+      className="min-h-screen text-[15px] leading-normal text-ui-text"
+    >
       <Backdrop />
 
       {/* data-print-hide: the printed Daily Brief leaves it off the paper
@@ -231,7 +237,10 @@ export default function AdminDashboard() {
         </div>
       </header>
 
-      <main className="relative z-10 mx-auto max-w-[1280px] px-4 pb-12 pt-5 sm:px-6">
+      <main
+        data-print-flat=""
+        className="relative z-10 mx-auto max-w-[1280px] px-4 pb-12 pt-5 sm:px-6"
+      >
         <div
           role="tabpanel"
           id="panel-brief"
