@@ -569,8 +569,11 @@ mockup wins.
   pressed) and a box to tick with a pen.
 - It prints what is on the screen at that moment — the same people, the
   same words (`brief-look.ts`), a part kept from an earlier load with
-  the time it is from, a part that could not be loaded saying so. No
-  request is made to Practice Better for a print.
+  the time it is from, a part that could not be loaded saying so, goals
+  that could not be loaded saying so (the final review, 2026-12-09:
+  first they were simply left off). The goals are the saved ones, never
+  a half-typed edit; Print waits until both the brief and the goals have
+  answered. No request is made to Practice Better for a print.
 - US Letter, portrait. A full day is about two pages; a longer day runs
   on by itself.
 
@@ -581,21 +584,32 @@ split across pages: a section that does not fit in what is left of a
 page starts on the next one, leaving white space behind it. Inside a
 section the people or orders are in two columns, split into two halves
 by the page itself (not by CSS columns: the browser then knows the
-section's true height). Only a section longer than a whole page is
-split — and then between two people or two orders, never through one.
+section's true height) — the split that makes the taller half as short
+as it can be. A section's heading is part of its first block, so the two
+cannot be parted. Only a section longer than a whole page is split — and
+then into consecutive blocks that each fit a page, each with its own two
+halves, so the reading order runs straight on; a later block is headed
+"Herbal orders, continued · Mon, Dec 7". No person and no order is ever
+cut in two. How much fits a page is an estimate of printed height
+(tested rules in `brief-look.ts`), set by looking at printed pages: the
+clinic's ordinary seven or eight herbal orders are one block.
 
 ### Privacy
 
 - The paper names patients and carries notes and balances, outside the
   dashboard's lock. Every page says so: "This page names patients. Keep
   it at the front desk and shred it at the end of the day." (builder's
-  wording; the owner saw it in the mockup).
+  wording; the owner saw it in the mockup). Every page's foot also names
+  the day — "Daily Brief · Mon, Dec 7 · Page 2 of 3" — so a loose page
+  can be dated (added by the final review, 2026-12-09; not in the
+  mockup).
 - A print is written to the staff audit log every time, like an export:
   action `brief_print`, "Printed the daily brief", detail = the day,
   patients = those named on the page. It is written when the browser is
   about to print — from the Print button or the browser's own Print
-  command alike. It fails open: the paper is printed whether or not the
-  row could be written.
+  command alike; so opening the print window and cancelling it still
+  writes a row (the safe direction). It fails open: the paper is printed
+  whether or not the row could be written.
 - Migration `0025` adds the action to the table's check. It goes in as
   its own pull request, merged and applied (`rac-migrate`) BEFORE #97.
 - Nothing is stored for a print, and no file is made: the browser prints
