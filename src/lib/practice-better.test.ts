@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   fetchClientRecord,
+  fetchDaySessionItems,
   fetchFormRequestItems,
   fetchOpenTaskItems,
 } from "./practice-better";
@@ -88,6 +89,19 @@ describe("fetchOpenTaskItems", () => {
     expect(new URL(urls[2]).searchParams.get("before_id")).toBe("t2");
   });
 
+  it("uses the token it is given and asks for none", async () => {
+    const fetchMock = vi.fn(async () => reply({ items: [{ id: "t1" }] }));
+    vi.stubGlobal("fetch", fetchMock);
+    await fetchOpenTaskItems("given");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [
+      string,
+      RequestInit,
+    ];
+    expect(new URL(url).pathname).toBe("/consultant/reminders");
+    expect(init.headers).toEqual({ Authorization: "Bearer given" });
+  });
+
   it("throws on a server error", async () => {
     vi.stubEnv("PB_CLIENT_ID", "a");
     vi.stubEnv("PB_CLIENT_SECRET", "b");
@@ -96,6 +110,42 @@ describe("fetchOpenTaskItems", () => {
       tokenOr(() => new Response("no", { status: 500 }))
     );
     await expect(fetchOpenTaskItems()).rejects.toThrow();
+  });
+});
+
+describe("fetchDaySessionItems", () => {
+  const NOW = new Date("2026-12-08T18:00:00Z");
+
+  it("without a token it signs in first, as the Appointments tab and the Expected list call it", async () => {
+    vi.stubEnv("PB_CLIENT_ID", "a");
+    vi.stubEnv("PB_CLIENT_SECRET", "b");
+    const fetchMock = tokenOr(() => reply({ items: [{ id: "s1" }] }));
+    vi.stubGlobal("fetch", fetchMock);
+    const out = await fetchDaySessionItems(NOW);
+    expect(out).toEqual({ items: [{ id: "s1" }], complete: true });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const [url, init] = fetchMock.mock.calls[1] as unknown as [
+      string,
+      RequestInit,
+    ];
+    expect(new URL(url).pathname).toBe("/consultant/sessions");
+    expect(new URL(url).searchParams.get("date_gte")).toBe(
+      "2026-12-08T00:00:00-08:00"
+    );
+    expect(init.headers).toEqual({ Authorization: "Bearer tok" });
+  });
+
+  it("uses the token it is given and asks for none", async () => {
+    const fetchMock = vi.fn(async () => reply({ items: [] }));
+    vi.stubGlobal("fetch", fetchMock);
+    await fetchDaySessionItems(NOW, "given");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [
+      string,
+      RequestInit,
+    ];
+    expect(new URL(url).pathname).toBe("/consultant/sessions");
+    expect(init.headers).toEqual({ Authorization: "Bearer given" });
   });
 });
 

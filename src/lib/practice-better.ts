@@ -226,16 +226,19 @@ const SESSIONS_MAX_PAGES = 4;
  * `complete` is false if there were more than could be fetched. Throws if
  * Practice Better cannot be reached or refuses.
  *
- * Costs one token request plus one request per 100 sessions. The Expected
- * list calls it only through the shared cache in expected-server.ts; the
- * dashboard's Appointments list (appointments-server.ts) calls it straight,
- * for any one day, because it may keep nothing — fees and notes are never
- * stored — and it loads only while the tab is open.
+ * Costs one token request plus one request per 100 sessions — no token
+ * request when the caller hands over one it already has (`token`; the Daily
+ * Brief signs in once for its whole load). The Expected list calls it only
+ * through the shared cache in expected-server.ts; the dashboard's
+ * Appointments list (appointments-server.ts) calls it straight, for any one
+ * day, because it may keep nothing — fees and notes are never stored — and
+ * it loads only while the tab is open. Both without a token.
  */
 export async function fetchDaySessionItems(
-  now: Date
+  now: Date,
+  token?: string
 ): Promise<{ items: unknown[]; complete: boolean }> {
-  const token = await getPbToken();
+  token ??= await getPbToken();
   const { gte, lte } = clinicDayBounds(now);
   return fetchPagedItems(
     "/consultant/sessions",
@@ -249,13 +252,14 @@ export async function fetchDaySessionItems(
 // The open tasks of the team (the Herbal Med orders are `consultant` tasks),
 // raw, to be read with parsePbTasks (brief.ts). Pages walk with before_id as
 // fetchDaySessionItems does; at most 3 pages of 100, then `complete` is
-// false. Throws if Practice Better cannot be reached or refuses.
+// false. Throws if Practice Better cannot be reached or refuses. With a
+// token the caller already has, no sign-in of its own.
 const TASKS_MAX_PAGES = 3;
-export async function fetchOpenTaskItems(): Promise<{
+export async function fetchOpenTaskItems(token?: string): Promise<{
   items: unknown[];
   complete: boolean;
 }> {
-  const token = await getPbToken();
+  token ??= await getPbToken();
   return fetchPagedItems(
     "/consultant/reminders",
     { completed: "false", type: "consultant" },
