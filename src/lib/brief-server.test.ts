@@ -171,7 +171,7 @@ describe("loadBrief", () => {
       flags: [{ scope: "approval", kind: "one_left", used: 4, approved: 5 }],
       internalNotes: ["COPAY $10, Visit 4/5"],
     });
-    expect(today.insurance).toEqual({ none: 1, unknown: 0 });
+    expect(today.insurance).toEqual({ total: 2, none: 1, unknown: 0 });
 
     expect(reply.herbal!.complete).toBe(true);
     expect(reply.herbal!.orders.map((o) => [o.id, o.receiptSigned])).toEqual([
@@ -367,7 +367,7 @@ describe("loadBrief", () => {
       glance: { count: 0 },
       newPatients: [],
       visits: [],
-      insurance: { none: 0, unknown: 0 },
+      insurance: { total: 0, none: 0, unknown: 0 },
     });
     expect(reply.herbal).toEqual({ orders: [], complete: true });
     expect(patientIds).toEqual([]);
@@ -410,9 +410,10 @@ describe("loadBrief", () => {
       "pb-1",
       "pb-2",
     ]);
-    expect(second.reply.today!.newPatients.map((p) => p.forms.status)).toEqual(
-      ["complete", "missing"]
-    );
+    expect(second.reply.today!.newPatients.map((p) => p.forms.status)).toEqual([
+      "complete",
+      "missing",
+    ]);
     expect(second.reply.herbal!.orders[0].receiptSigned).toBe(true);
   });
 
@@ -500,7 +501,7 @@ describe("loadBrief", () => {
         return withPolicy;
       },
     });
-    expect(reply.today!.insurance).toEqual({ none: 0, unknown: 2 });
+    expect(reply.today!.insurance).toEqual({ total: 3, none: 0, unknown: 2 });
   });
 
   it("an incomplete task list: no receipt is asked for, none is signed", async () => {
@@ -530,8 +531,9 @@ describe("loadBrief", () => {
         fetchForms,
       });
     // Signed and remembered while the patient's order is the only one...
-    expect((await run([task("t4", "pb-4")])).reply.herbal!.orders[0])
-      .toMatchObject({ id: "t4", receiptSigned: true });
+    expect(
+      (await run([task("t4", "pb-4")])).reply.herbal!.orders[0]
+    ).toMatchObject({ id: "t4", receiptSigned: true });
     fetchForms.mockClear();
     // ...but with an unlinked order beside it (it may be this patient's
     // refill), nobody is signed — not even from the memory.
@@ -573,9 +575,7 @@ describe("loadBrief", () => {
           sessionDate: "2026-12-09T01:00:00Z",
         }),
       ]),
-      fetchTasks: list([
-        task("t4", "pb-4", { notes: "<p>Due: 12/08/26</p>" }),
-      ]),
+      fetchTasks: list([task("t4", "pb-4", { notes: "<p>Due: 12/08/26</p>" })]),
       fetchForms: forms({}),
     });
     expect(reply.day).toBe("2026-12-08");
@@ -673,7 +673,7 @@ describe("loadBrief", () => {
       expect(fetchFormRequestItems).toHaveBeenCalledWith("pb-1", "tok");
       expect(fetchClientRecord).toHaveBeenCalledWith("pb-2", "tok");
       expect(reply.today!.newPatients[0].forms).toEqual({ status: "complete" });
-      expect(reply.today!.insurance).toEqual({ none: 1, unknown: 0 });
+      expect(reply.today!.insurance).toEqual({ total: 1, none: 1, unknown: 0 });
     });
 
     it("a day with no sessions and no tasks signs in once, for the two list reads", async () => {

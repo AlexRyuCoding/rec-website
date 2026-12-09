@@ -9,7 +9,11 @@ import { clinicTime, SECTION_LOOK, type SectionKey } from "./brief-look";
 // a line of the section's colour along its top edge, a heading — the
 // section's emoji in a tinted square, the title, a one-line summary, an
 // optional action — and then the content, the empty line, or the failed
-// state; an optional foot line saying where the list comes from.
+// state; an optional foot line saying where the list comes from. A list
+// kept from an earlier load (mergeBrief) says so above its content.
+//
+// Only the page-level failure banner is an alert; a section's own failed or
+// kept message, and "Loading…", are statuses.
 //
 // The colour and the emoji are identity, never status: warnings come from
 // the pills alone. The emoji is decoration (aria-hidden); the title
@@ -95,10 +99,14 @@ export default function BriefSection({
       </div>
 
       {state === "loading" ? (
-        <p className="px-[18px] py-[22px] text-ui-text-3">Loading…</p>
+        <p role="status" className="px-[18px] py-[22px] text-ui-text-3">
+          Loading…
+        </p>
       ) : state === "failed" ? (
+        // A part's own failure is a status: only the page-level banner is an
+        // alert, so a Practice Better outage is not three alerts at once.
         <div
-          role="alert"
+          role="status"
           className="flex flex-wrap items-center gap-3 p-[18px] text-ui-error"
         >
           <span>
@@ -128,8 +136,8 @@ export default function BriefSection({
                   aria-hidden
                   className="mr-1.5 inline size-4 align-[-2px]"
                 />
-                Practice Better could not be reached for this part. This list
-                is from {clinicTime(Date.parse(keptFrom))}.
+                Practice Better could not be reached for this part. This list is
+                from {clinicTime(Date.parse(keptFrom))}.
               </span>
               {onRetry && (
                 <Button size="sm" onClick={onRetry} disabled={retrying}>

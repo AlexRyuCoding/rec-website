@@ -71,7 +71,10 @@ export interface BriefReply {
     complete: boolean;
     newPatients: (BriefPerson & { forms: FormsAnswer })[];
     visits: (BriefPerson & { flags: VisitFlag[]; internalNotes: string[] })[];
-    insurance: { none: number; unknown: number };
+    // `total`: the day's insurance appointment rows; `none`: those whose
+    // patient Practice Better answered has no insurance on file; `unknown`:
+    // those it could not tell.
+    insurance: { total: number; none: number; unknown: number };
   };
   // null = the tasks could not be read.
   herbal: null | { orders: HerbalOrder[]; complete: boolean };
@@ -312,6 +315,7 @@ export async function loadBrief(
       })),
       visits,
       insurance: {
+        total: insuranceRows.length,
         none: insuranceRows.filter(
           (a) => found.get(a.pbClientId!)?.onFile === false
         ).length,

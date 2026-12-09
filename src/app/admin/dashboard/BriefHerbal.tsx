@@ -140,14 +140,22 @@ export default function BriefHerbal({
           </Button>
         )
       }
-      empty={orders.length === 0 ? "No herbal orders are open." : undefined}
+      // An incomplete list with no order read says that, never "none open".
+      empty={
+        orders.length === 0 && herbal?.complete !== false
+          ? "No herbal orders are open."
+          : undefined
+      }
       foot="Every open “Herbal Med” task in Practice Better, soonest due first. Tick the task there when the order is done and it leaves this list."
       onRetry={onRetry}
       retrying={retrying}
       keptFrom={keptFrom}
     >
       {herbal && !herbal.complete && (
-        <Banner tone="caution" className="mx-[18px] mt-3">
+        <Banner
+          tone="caution"
+          className={`mx-[18px] mt-3 ${orders.length === 0 ? "mb-3" : ""}`}
+        >
           There are more open tasks than could be read. This list is incomplete.
         </Banner>
       )}

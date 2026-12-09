@@ -10,6 +10,7 @@ import {
   formsLook,
   glanceTiles,
   goalChangedLine,
+  goalLengthLine,
   herbalSummary,
   mergeBrief,
   newPatientsSummary,
@@ -293,6 +294,17 @@ describe("goalChangedLine", () => {
   });
 });
 
+describe("goalLengthLine", () => {
+  it("says nothing until 450 characters, then how many are left", () => {
+    expect(goalLengthLine(0)).toBe("");
+    expect(goalLengthLine(449)).toBe("");
+    expect(goalLengthLine(450)).toBe("50 characters left");
+    expect(goalLengthLine(488)).toBe("12 characters left");
+    expect(goalLengthLine(499)).toBe("1 character left");
+    expect(goalLengthLine(500)).toBe("0 characters left");
+  });
+});
+
 describe("summaries", () => {
   it("new patients", () => {
     expect(newPatientsSummary([])).toBe("");
@@ -379,7 +391,7 @@ function reply(
       complete: true,
       newPatients: [],
       visits: [],
-      insurance: { none: 0, unknown: 0 },
+      insurance: { total: 0, none: 0, unknown: 0 },
       ...over,
     },
     herbal,
@@ -412,8 +424,34 @@ describe("glanceTiles", () => {
       ["None today"],
       ["None today"],
       ["None open"],
-      ["All on file"],
+      ["None today"],
     ]);
+    expect(t.every((x) => x.linkLine === undefined)).toBe(true);
+  });
+  it("insurance: none today, all on file, or the link to Appointments", () => {
+    expect(glanceTiles(reply())[4]).toMatchObject({
+      value: "0",
+      zero: true,
+      lines: ["None today"],
+    });
+    const all = glanceTiles(
+      reply({ insurance: { total: 4, none: 0, unknown: 0 } })
+    )[4];
+    expect(all).toMatchObject({
+      value: "0",
+      zero: true,
+      lines: ["All on file"],
+    });
+    expect(all.linkLine).toBeUndefined();
+    const some = glanceTiles(
+      reply({ insurance: { total: 4, none: 2, unknown: 0 } })
+    )[4];
+    expect(some).toMatchObject({
+      value: "2",
+      lines: ["See it in Appointments"],
+      linkLine: "See it in Appointments",
+    });
+    expect(some.lines).toContain(some.linkLine);
   });
   it("a full reply", () => {
     const t = glanceTiles(
@@ -446,7 +484,7 @@ describe("glanceTiles", () => {
               internalNotes: [],
             },
           ],
-          insurance: { none: 1, unknown: 2 },
+          insurance: { total: 5, none: 1, unknown: 2 },
         },
         {
           complete: true,
@@ -481,10 +519,10 @@ describe("glanceTiles", () => {
     });
     expect(t[4]).toMatchObject({
       value: "1",
-      link: "appointments",
+      linkLine: "See it in Appointments",
       lines: ["See it in Appointments", "2 could not be checked"],
     });
-    expect(t[0].link).toBeUndefined();
+    for (const i of [0, 1, 2, 3]) expect(t[i].linkLine).toBeUndefined();
   });
   it("singular forms and the small variants", () => {
     const t = glanceTiles(
@@ -497,13 +535,13 @@ describe("glanceTiles", () => {
         },
         cancelled: 0,
         newPatients: [{ ...person, forms: { status: "missing", forms: [] } }],
-        insurance: { none: 0, unknown: 1 },
+        insurance: { total: 1, none: 0, unknown: 1 },
       })
     );
     expect(t[0].lines).toEqual(["8:30 am", "None cancelled"]);
     expect(t[1].lines).toEqual(["1 still needs forms"]);
     expect(t[4].lines).toEqual(["1 could not be checked"]);
-    expect(t[4].link).toBeUndefined();
+    expect(t[4].linkLine).toBeUndefined();
     const u = glanceTiles(
       reply({ newPatients: [{ ...person, forms: { status: "unknown" } }] })
     );
@@ -554,10 +592,13 @@ describe("mergeBrief", () => {
     parts: { today?: boolean; herbal?: boolean } = {},
     day = "2026-12-08"
   ): BriefReply => {
-    const r = reply({ cancelled: Date.parse(fetchedAt) % 97 }, {
-      orders: [order({ id: fetchedAt })],
-      complete: true,
-    });
+    const r = reply(
+      { cancelled: Date.parse(fetchedAt) % 97 },
+      {
+        orders: [order({ id: fetchedAt })],
+        complete: true,
+      }
+    );
     return {
       ...r,
       day,
@@ -611,15 +652,24 @@ describe("mergeBrief", () => {
   it("kept twice in a row keeps the ORIGINAL time", () => {
     const first = fresh(at("15:00"));
     let shown = mergeBrief(null, first) as ShownBrief;
-    shown = mergeBrief(shown, fresh(at("15:15"), { today: false })) as ShownBrief;
-    shown = mergeBrief(shown, fresh(at("15:30"), { today: false })) as ShownBrief;
+    shown = mergeBrief(
+      shown,
+      fresh(at("15:15"), { today: false })
+    ) as ShownBrief;
+    shown = mergeBrief(
+      shown,
+      fresh(at("15:30"), { today: false })
+    ) as ShownBrief;
     expect(shown.reply.today).toEqual(first.today);
     expect(shown.todayFrom).toBe(at("15:00"));
   });
 
   it("the part coming back is fresh again", () => {
     let shown = mergeBrief(null, fresh(at("15:00"))) as ShownBrief;
-    shown = mergeBrief(shown, fresh(at("15:15"), { today: false })) as ShownBrief;
+    shown = mergeBrief(
+      shown,
+      fresh(at("15:15"), { today: false })
+    ) as ShownBrief;
     const back = fresh(at("15:30"));
     shown = mergeBrief(shown, back) as ShownBrief;
     expect(shown.reply.today).toEqual(back.today);
@@ -651,7 +701,10 @@ describe("mergeBrief", () => {
     expect(shown.reply.today).toEqual(next.today);
     expect(shown.herbalFrom).toBe(at("15:00"));
     expect(shown.todayFrom).toBeNull();
-    shown = mergeBrief(shown, fresh(at("15:30"), { herbal: false })) as ShownBrief;
+    shown = mergeBrief(
+      shown,
+      fresh(at("15:30"), { herbal: false })
+    ) as ShownBrief;
     expect(shown.herbalFrom).toBe(at("15:00"));
     shown = mergeBrief(shown, fresh(at("15:45"))) as ShownBrief;
     expect(shown.herbalFrom).toBeNull();
@@ -659,8 +712,14 @@ describe("mergeBrief", () => {
   });
 
   it("a part that is down with nothing to keep stays down", () => {
-    let shown = mergeBrief(null, fresh(at("15:00"), { today: false })) as ShownBrief;
-    shown = mergeBrief(shown, fresh(at("15:15"), { today: false })) as ShownBrief;
+    let shown = mergeBrief(
+      null,
+      fresh(at("15:00"), { today: false })
+    ) as ShownBrief;
+    shown = mergeBrief(
+      shown,
+      fresh(at("15:15"), { today: false })
+    ) as ShownBrief;
     expect(shown.reply.today).toBeNull();
     expect(shown.todayFrom).toBeNull();
   });

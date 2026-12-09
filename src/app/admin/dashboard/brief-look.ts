@@ -4,7 +4,12 @@
 // Only a warning is `open` + `alert`. Unknown is never a warning: a forms
 // answer that could not be read is plain grey text, not a pill.
 
-import type { FormsAnswer, HerbalOrder, VisitFlag } from "@/lib/brief";
+import {
+  GOAL_MAX,
+  type FormsAnswer,
+  type HerbalOrder,
+  type VisitFlag,
+} from "@/lib/brief";
 import type { BriefReply } from "@/lib/brief-server";
 import type { Goal } from "@/lib/brief-goals-server";
 import { formatMoney } from "@/lib/appointments";
@@ -201,6 +206,14 @@ export function goalChangedLine(goal: Goal, nowMs: number): string {
     : line;
 }
 
+// Beside "Everyone on the dashboard sees this." once a goal nears GOAL_MAX:
+// "12 characters left"; "" before 450.
+export function goalLengthLine(length: number): string {
+  if (length < GOAL_MAX - 50) return "";
+  const left = Math.max(0, GOAL_MAX - length);
+  return `${left} ${left === 1 ? "character" : "characters"} left`;
+}
+
 function formsCounts(rows: { forms: FormsAnswer }[]) {
   const need = rows.filter(
     (r) => r.forms.status === "missing" || r.forms.status === "none_sent"
@@ -275,7 +288,8 @@ export function mergeBrief(
   fresh: BriefReply
 ): ShownBrief | "failed" {
   if (fresh.today === null && fresh.herbal === null) return "failed";
-  const earlier = shown !== null && shown.reply.day === fresh.day ? shown : null;
+  const earlier =
+    shown !== null && shown.reply.day === fresh.day ? shown : null;
   let { today, herbal } = fresh;
   let todayFrom: string | null = null;
   let herbalFrom: string | null = null;
@@ -290,16 +304,16 @@ export function mergeBrief(
   return { reply: { ...fresh, today, herbal }, todayFrom, herbalFrom };
 }
 
-// `link`: set on the insurance tile when some appointments have no
-// insurance on file; the page turns that tile's "See it in Appointments"
-// line into a link to the Appointments tab.
+// `linkLine`: the one line of `lines` the page shows as a link to the
+// Appointments tab (the insurance tile, when some appointments have no
+// insurance on file).
 export interface GlanceTile {
   key: SectionKey;
   value: string;
   zero: boolean;
   name: string;
   lines: string[];
-  link?: "appointments";
+  linkLine?: string;
 }
 
 const NOT_LOADED = ["Could not be loaded"];
@@ -405,13 +419,16 @@ export function glanceTiles(reply: BriefReply): GlanceTile[] {
   if (t === null) {
     insurance = tile("insurance", "Without insurance on file", null, []);
   } else {
-    const { none, unknown } = t.insurance;
+    const { total, none, unknown } = t.insurance;
     const lines: string[] = [];
-    if (none === 0 && unknown === 0) lines.push("All on file");
-    if (none > 0) lines.push("See it in Appointments");
+    const link = "See it in Appointments";
+    // "All on file" only about appointments that were there to check.
+    if (total === 0) lines.push("None today");
+    else if (none === 0 && unknown === 0) lines.push("All on file");
+    if (none > 0) lines.push(link);
     if (unknown > 0) lines.push(`${unknown} could not be checked`);
     insurance = tile("insurance", "Without insurance on file", none, lines);
-    if (none > 0) insurance.link = "appointments";
+    if (none > 0) insurance.linkLine = link;
   }
 
   return [appointments, newPatients, visits, herbal, insurance];

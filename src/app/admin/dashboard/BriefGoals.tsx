@@ -1,14 +1,14 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Pencil } from "lucide-react";
-import type { GoalPeriod } from "@/lib/brief";
+import { GOAL_MAX, type GoalPeriod } from "@/lib/brief";
 import type { Goal } from "@/lib/brief-goals-server";
 import { leaveDashboard } from "@/lib/staff-login-redirect";
 import Banner from "../ui/Banner";
 import Button from "../ui/Button";
 import { fieldClass } from "../ui/styles";
 import BriefSection from "./BriefSection";
-import { goalChangedLine } from "./brief-look";
+import { goalChangedLine, goalLengthLine } from "./brief-look";
 
 // The Daily Brief's three goals — this month, this week, today — written
 // by staff and shared by everyone on the dashboard. They load by
@@ -17,17 +17,16 @@ import { goalChangedLine } from "./brief-look";
 //
 // They are read when the section first shows and again only when the
 // brief's Refresh is PRESSED (`refreshKey` changes) — not on the brief's
-// automatic refresh. A reply never replaces the words of a goal whose box
-// is open, and never closes a box: what someone is typing stays.
+// automatic refresh. A reply always updates the goals, but never touches an
+// open box: what someone is typing lives in `drafts`, which a reply neither
+// replaces nor closes — and after Cancel the newest goal shows. A re-read
+// that fails leaves the goals on the page and says so quietly.
 
 const PERIOD_WORDS: Record<GoalPeriod, { label: string; none: string }> = {
   month: { label: "This month", none: "No goal written for this month." },
   week: { label: "This week", none: "No goal written for this week." },
   day: { label: "Today", none: "No goal written for today." },
 };
-
-// The longest goal the server keeps (GOAL_MAX in src/lib/brief.ts).
-const MAX_LENGTH = 500;
 
 interface Draft {
   text: string;
@@ -52,6 +51,7 @@ function GoalEditor({
   onSave: () => void;
 }) {
   const boxRef = useRef<HTMLTextAreaElement>(null);
+  const lengthLine = goalLengthLine(draft.text.length);
   // Opening the box puts the cursor at the end of the words.
   useEffect(() => {
     const box = boxRef.current;
@@ -65,7 +65,9 @@ function GoalEditor({
       <textarea
         ref={boxRef}
         value={draft.text}
-        maxLength={MAX_LENGTH}
+        maxLength={GOAL_MAX}
+        // While saving, what is typed would be lost when the save lands.
+        readOnly={draft.saving}
         aria-label={`Goal for ${PERIOD_WORDS[period].label.toLowerCase()}`}
         onChange={(e) => onChange(e.target.value)}
         className={`${fieldClass} ui-fade-in min-h-[92px] w-full resize-y text-[17px] leading-snug`}
@@ -78,6 +80,15 @@ function GoalEditor({
       <div className="flex min-h-8 flex-wrap items-center justify-between gap-2.5">
         <span className="text-[13px] text-ui-text-3">
           Everyone on the dashboard sees this.
+          {/* Its room is kept from the start (hidden until 450 characters),
+              so the count appearing never moves Cancel and Save. */}
+          <span
+            aria-hidden={lengthLine ? undefined : true}
+            className={`tabular-nums ${lengthLine ? "" : "invisible"}`}
+          >
+            {" "}
+            · {lengthLine || goalLengthLine(GOAL_MAX - 50)}
+          </span>
         </span>
         <span className="flex gap-2">
           <Button size="sm" onClick={onCancel}>
@@ -99,7 +110,11 @@ function GoalEditor({
 
 export default function BriefGoals({ refreshKey }: { refreshKey: number }) {
   const [goals, setGoals] = useState<Goal[] | null>(null);
+  // The last read failed (with goals on the page, they stay, and a quiet
+  // line says they could not be updated).
   const [failed, setFailed] = useState(false);
+  // A read is on its way: Try again waits for it.
+  const [reading, setReading] = useState(false);
   // The open boxes, by period.
   const [drafts, setDrafts] = useState<Partial<Record<GoalPeriod, Draft>>>({});
   // Goals just saved: their words fade up once (a new key remounts them).
@@ -111,19 +126,20 @@ export default function BriefGoals({ refreshKey }: { refreshKey: number }) {
   // is said against it.
   const [now, setNow] = useState(0);
 
-  // Which boxes are open, for a reply that arrives later.
-  const openRef = useRef<Set<GoalPeriod>>(new Set());
   const requestRef = useRef(0);
   // Signed out or locked: nothing more is asked.
   const stoppedRef = useRef(false);
-
-  useEffect(() => {
-    openRef.current = new Set(Object.keys(drafts) as GoalPeriod[]);
-  }, [drafts]);
+  // Each period's column, to give keyboard focus back to its Edit button
+  // when its box closes (Save, Cancel, Escape) — not to <body>.
+  const columnsRef = useRef<Partial<Record<GoalPeriod, HTMLDivElement | null>>>(
+    {}
+  );
+  const refocusRef = useRef<GoalPeriod | null>(null);
 
   const load = useCallback(async () => {
     if (stoppedRef.current) return;
     const request = ++requestRef.current;
+    setReading(true);
     try {
       const res = await fetch("/api/admin/brief/goals", { cache: "no-store" });
       if (res.status === 401 || res.status === 423) {
@@ -139,19 +155,14 @@ export default function BriefGoals({ refreshKey }: { refreshKey: number }) {
         setFailed(true);
         return;
       }
-      const fresh = data.goals;
-      setGoals((before) =>
-        fresh.map((goal) =>
-          openRef.current.has(goal.period)
-            ? (before?.find((g) => g.period === goal.period) ?? goal)
-            : goal
-        )
-      );
+      setGoals(data.goals);
       setNow(Date.now());
       setFailed(false);
     } catch {
       if (request !== requestRef.current) return;
       setFailed(true);
+    } finally {
+      if (request === requestRef.current) setReading(false);
     }
   }, []);
 
@@ -178,6 +189,28 @@ export default function BriefGoals({ refreshKey }: { refreshKey: number }) {
       }),
     []
   );
+
+  // Closing a box (Save, Cancel, Escape) gives focus back to its Edit /
+  // "Write one" button once the box is gone.
+  const close = useCallback(
+    (period: GoalPeriod) => {
+      refocusRef.current = period;
+      setDraft(period, null);
+    },
+    [setDraft]
+  );
+  useEffect(() => {
+    const period = refocusRef.current;
+    if (period === null || drafts[period]) return;
+    refocusRef.current = null;
+    // Only when focus went nowhere with the box: never taken from
+    // something else the person has moved on to meanwhile.
+    const active = document.activeElement;
+    if (active && active !== document.body) return;
+    columnsRef.current[period]
+      ?.querySelector<HTMLButtonElement>("[data-goal-edit]")
+      ?.focus();
+  }, [drafts]);
 
   const edit = (goal: Goal) =>
     setDrafts((all) => ({
@@ -212,7 +245,7 @@ export default function BriefGoals({ refreshKey }: { refreshKey: number }) {
         const at = Date.now();
         setNow(at);
         setSavedAt((all) => ({ ...all, [period]: at }));
-        setDraft(period, null);
+        close(period);
       } catch {
         // The box stays open with what was typed (unless it was cancelled
         // meanwhile).
@@ -226,7 +259,7 @@ export default function BriefGoals({ refreshKey }: { refreshKey: number }) {
         );
       }
     },
-    [drafts, setDraft]
+    [drafts, setDraft, close]
   );
 
   return (
@@ -236,7 +269,16 @@ export default function BriefGoals({ refreshKey }: { refreshKey: number }) {
       state={goals ? "ok" : failed ? "failed" : "loading"}
       failedText="The goals could not be loaded."
       onRetry={() => void load()}
+      retrying={reading}
     >
+      {goals && failed && (
+        <p
+          role="status"
+          className="border-b border-ui-line px-[18px] py-2.5 text-[13px] text-ui-text-3"
+        >
+          The goals could not be updated.
+        </p>
+      )}
       {goals && (
         <div className="grid min-[761px]:grid-cols-3">
           {goals.map((goal) => {
@@ -245,10 +287,13 @@ export default function BriefGoals({ refreshKey }: { refreshKey: number }) {
             return (
               <div
                 key={goal.period}
+                ref={(el) => {
+                  columnsRef.current[goal.period] = el;
+                }}
                 onKeyDown={(e) => {
                   if (e.key === "Escape" && draft) {
                     e.preventDefault();
-                    setDraft(goal.period, null);
+                    close(goal.period);
                   }
                 }}
                 className="flex min-w-0 flex-col gap-2 border-t border-ui-line px-[18px] pb-3.5 pt-4 first:border-t-0 min-[761px]:border-l min-[761px]:border-t-0 min-[761px]:first:border-l-0"
@@ -262,7 +307,7 @@ export default function BriefGoals({ refreshKey }: { refreshKey: number }) {
                     period={goal.period}
                     draft={draft}
                     onChange={(text) => setDraft(goal.period, { text })}
-                    onCancel={() => setDraft(goal.period, null)}
+                    onCancel={() => close(goal.period)}
                     onSave={() => void save(goal.period)}
                   />
                 ) : (
@@ -279,7 +324,11 @@ export default function BriefGoals({ refreshKey }: { refreshKey: number }) {
                       <span className="text-[13px] text-ui-text-3">
                         {goalChangedLine(goal, now)}
                       </span>
-                      <Button size="sm" onClick={() => edit(goal)}>
+                      <Button
+                        size="sm"
+                        data-goal-edit=""
+                        onClick={() => edit(goal)}
+                      >
                         <Pencil aria-hidden className="size-4" />
                         {goal.text ? "Edit" : "Write one"}
                         <span className="sr-only">

@@ -229,8 +229,7 @@ function Glance({
               {tile.lines.length > 0 && (
                 <div className="mt-[3px] text-sm text-ui-text-2">
                   {tile.lines.map((line) =>
-                    tile.link === "appointments" &&
-                    line === "See it in Appointments" ? (
+                    line === tile.linkLine ? (
                       <div key={line}>
                         <button
                           type="button"
