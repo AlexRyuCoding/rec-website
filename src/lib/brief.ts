@@ -202,8 +202,11 @@ function ymdFromMatch(m: RegExpExecArray): string | null {
   return utcDay(ymd) === null ? null : ymd;
 }
 
-// The first line of the note the pattern matches. A later line is not tried
-// when that one is not a real date: the first Due line is THE Due line.
+// The first line of the note the WHOLE pattern matches. A line that only
+// begins with the word ("Balance: $1,200", "Due: soon") does not match and
+// is passed over, so a later line that does ("Balance $50") is read. Once a
+// line matches, no later one is tried — even when its date is not a real
+// day.
 function firstLine(note: string, pattern: RegExp): RegExpExecArray | null {
   for (const line of note.split("\n")) {
     const m = pattern.exec(line);

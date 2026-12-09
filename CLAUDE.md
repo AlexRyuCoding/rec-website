@@ -705,8 +705,8 @@ the dashboard opens on (owner's decision). Rules are pure and tested:
 src/lib/brief.ts (what a Practice Better reply means); the load is
 src/lib/brief-server.ts, the goals src/lib/brief-goals-server.ts; the
 routes are src/app/api/admin/brief/route.ts and
-src/app/api/admin/brief/goals/route.ts; wording, pill looks and section
-colours are src/app/admin/dashboard/brief-look.ts.
+src/app/api/admin/brief/goals/route.ts; wording, pill looks, section
+colours and what a refresh keeps are src/app/admin/dashboard/brief-look.ts.
 
 Not yet seen against real data by the owner: the rules are tested with
 made-up Practice Better replies, and the page was walked in a browser
@@ -757,11 +757,21 @@ anyone on a last visit) before it is relied on.
   else, and the brief failing does not touch them. A Save that fails
   keeps the box open with what was typed ("The goal could not be
   saved."). They are read when the section first shows and again only
-  on a PRESSED Refresh — not on the automatic one — and a reply never
-  replaces the words of a goal whose box is open, nor closes a box (do
-  not regress: what someone is typing stays). Not in the audit log:
-  they hold no patient information, and the row itself says who and
-  when.
+  on a PRESSED Refresh — not on the automatic one. A reply always
+  updates the goals; what someone is typing lives in the open box, which
+  a reply never replaces nor closes (do not regress: what someone is
+  typing stays) — so after Cancel the newest goal shows, not the one the
+  box was opened on. The box is read-only while a Save is on its way
+  (text typed then would be lost when the save lands). Closing it — Save,
+  Cancel, Escape — gives keyboard focus back to that column's Edit /
+  "Write one" button, unless the person has moved on to something else.
+  From 450 characters "12 characters left" ("1 character left") stands
+  beside "Everyone on the dashboard sees this.", in room kept from the
+  start so Cancel and Save never move. A re-read that fails with goals
+  on the page leaves them there under a quiet "The goals could not be
+  updated." until the next good read; Try again waits for its request.
+  Not in the audit log: they hold no patient information, and the row
+  itself says who and when.
 - Today at a glance: five tiles, a number with its words under it.
   Appointments = every session that is not cancelled, group sessions and
   no-shows included (builder's call; in the morning there are none),
@@ -771,19 +781,26 @@ anyone on a last visit) before it is relied on.
   sections. Without insurance on file = today's insurance appointments
   whose patient Practice Better answered has none — the Appointments
   tab's look-up and memory, shared — with "See it in Appointments"
-  (opens that tab) / "All on file", and "2 could not be checked". A
-  zero is a grey 0; a tile whose part failed shows "—" and "Could not
-  be loaded". Numbers never count up.
+  (opens that tab; the tile carries which line is the link, linkLine) /
+  "All on file", and "2 could not be checked". On a day with no
+  insurance appointment it says "None today" (BriefReply's
+  `insurance.total` is 0): "All on file" about nothing would be an
+  all-clear nobody earned. A zero is a grey 0; a tile whose part failed
+  shows "—" and "Could not be loaded". Numbers never count up.
 - New patients (owner's decision): an appointment today whose service
   has "Initial Visit" in its name, any capitals (isInitialVisit). One
   row per patient, their earliest such appointment; a group session is
   in nobody's list. "Forms complete" (grey, check) = every form request
   is completed; "Forms missing" + "Sent, not filled in:" and each
   form's name; "No forms sent" + "Nothing has been sent to this patient
-  yet." ONLY when Practice Better answered with no request at all;
+  yet." ONLY when Practice Better answered with no request other than a
+  "Herbal Medicine Receipt" (receipts are left out first);
   "Forms: could not check" when the look-up failed or did not finish,
   when the patient has more than one page (100) of requests, or when
-  any request's `completed` is not true or false. Builder's calls:
+  any request's `completed` is not true or false. Forms are asked on
+  every load and never remembered (do not regress): a form can be sent
+  after the brief said "Forms complete", and a remembered answer would
+  keep that all-clear until midnight. Builder's calls:
   "Forms complete" means every form that was SENT is filled in — the
   page cannot know which forms should have been sent; a "Herbal
   Medicine Receipt" request is not counted among a new patient's forms
@@ -846,27 +863,37 @@ anyone on a last visit) before it is relied on.
   - Patient: our table's name by the task's linked client first,
     Practice Better's second, what follows "Herbal Med" in the title
     third, "Name not available" last.
-  - Due: the first line of the note that is "Due" and a month/day/year,
-    with an optional weekday and nothing after (`Due: SAT 12/12/26`,
-    `Due 12/12/2026`); it must be a real date (a two-digit year is
-    20yy), and a later Due line is not tried. Else the task's own due
+  - Due: the first line of the note that IS "Due" and a readable
+    month/day/year, with an optional weekday, and nothing else (`Due:
+    SAT 12/12/26`, `Due 12/12/2026`); a line that only begins with "Due"
+    ("Due: soon") is passed over. Once a line is read no later one is
+    tried, and it must be a real date (a two-digit year is 20yy): an
+    impossible one gives no due day from the note. Else the task's own due
     date; else "No due date" over "none found in the note". Shown as
     "Overdue" over "was due Fri, Dec 4", "Due today" over the day, or
     the day over "tomorrow" / "in 2 days" — calendar days in the
     clinic's timezone (dueLook). Soonest first (overdue on top), no due
     date last, ties by when the task was created.
-  - "Owes $120" (amber): the first line that starts with "Balance" (or
-    "Balance due") holds an amount above $0 that is read whole; a
-    thousands comma or a range gives no tag — the note is one press away.
+  - "Owes $120" (amber): the first line that IS "Balance" (or "Balance
+    due") and an amount read whole and nothing else, when the amount is
+    above $0. A line with a thousands comma or a range ("Balance:
+    $1,200") is not such a line and is passed over — a later "Balance
+    $50" would be read; with none, no tag. The note is one press away.
   - "Receipt signed" (grey, check): the patient has a completed "Herbal
-    Medicine Receipt" form request completed on or after the order's
-    "Date Ordered" line (if that cannot be read, the day the task was
-    created). It needs ALL of: the patient has exactly ONE open herbal
-    order and the task list was read complete (builder's call — so a
-    receipt is never credited to the wrong order; an incomplete list
-    cannot say "exactly one"), and the patient's form requests were read
-    in full. Do not loosen this: a receipt on the wrong order says
-    "done" about one that is not. No tag means nothing either way.
+    Medicine Receipt" form request completed on a day strictly AFTER the
+    order's "Date Ordered" line (if that cannot be read, the day the
+    task was created), in clinic time (receiptSignedAfter). The same day
+    is not enough (ruling, 2026-12-08): a patient who collects order A
+    and orders a refill B that day signs A's receipt that day, and "on
+    or after" showed B signed before its herbs existed. It needs ALL of:
+    the patient has exactly ONE open herbal order, the task list was
+    read complete, NO open herbal order lacks a linked patient (any such
+    order could be this patient's other one — then no receipt is looked
+    up for anyone that load, and none is taken from memory), and the
+    patient's form requests were read in full. Builder's calls, so a
+    receipt is never credited to the wrong order. Do not loosen this: a
+    receipt on the wrong order says "done" about one that is not. No tag
+    means nothing either way.
   - The task's note is shown as written: in full, under "Task note",
     only turned from Practice Better's HTML into lines (noteText). The
     page reads the Due, Date Ordered and Balance lines from it and
@@ -875,7 +902,9 @@ anyone on a last visit) before it is relied on.
     what is open stays open across a refresh (by task id), a reload
     starts closed.
   - More open tasks than 3 pages of 100: "There are more open tasks than
-    could be read. This list is incomplete."
+    could be read. This list is incomplete." — also when no order was
+    read, instead of "No herbal orders are open." (do not regress: that
+    would be an all-clear about tasks nobody read).
 - The fold (motion is smooth, the owner's wish): `.ui-fold` in
   staff-theme.css, a grid row going from 0fr to 1fr in 260 ms while the
   note fades, and the chevron turns. Not AutoHeight (do not swap it in):
@@ -898,25 +927,33 @@ anyone on a last visit) before it is relied on.
   database (the only other write is the audit row), never in the shared
   schedule copy, not in a log line, an error message or an address.
 - What it costs Practice Better (10,000 a day, 5 a second for
-  everything the clinic does): today's sessions (a sign-in and a page of
-  100, at most 4) and the team's open tasks (a sign-in and 1–3 pages of
-  100: `/consultant/reminders` with `completed=false&type=consultant` —
-  see the gate below) are read at the same time; then the look-ups,
-  sharing one more sign-in (none on a day with none): one form-request
-  read per new patient and per patient whose receipt is to be checked
+  everything the clinic does): ONE sign-in per load, handed to every
+  request of that load (fetchDaySessionItems and fetchOpenTaskItems
+  take it, as fetchClientRecord and fetchFormRequestItems do; called
+  without one — the Appointments tab, the Expected list — they sign in
+  themselves). If that sign-in fails, nothing is read: both parts are
+  null and the page treats it as a failed load. With it, today's
+  sessions (a page of 100, at most 4) and the team's open tasks (1–3
+  pages of 100: `/consultant/reminders` with
+  `completed=false&type=consultant` — see the gate below) are read at
+  the same time; then the look-ups: one form-request read per new
+  patient and per patient whose receipt is to be checked
   (`/consultant/formrequests?records=<id>`, one page of 100; one read
   serves both), and one record per insurance patient not already known
-  to have insurance. All go through ONE limiter, src/lib/lookup-pool.ts
-  (runLookups) — the Appointments tab's: at most 4 at once
-  (LOOKUPS_AT_ONCE), starts at least 150 ms apart (LOOKUP_SPACING_MS),
-  none started after 8 s (LOOKUP_BUDGET_MS), in this order: forms,
-  insurance, receipts. What was not reached is "could not check" or no
-  tag. Answers that cannot go back within the day are remembered in the
-  server's memory for the clinic day, by id only: forms complete (by
-  Practice Better client id), receipt signed (by task id), at most 2,000
-  each; insurance on file is the Appointments tab's memory. Everything
-  else is asked again on every load. The memory is a saving only: after
-  a restart the patients are asked again.
+  to have insurance. All of a load's look-ups go through one limiter
+  for that load, src/lib/lookup-pool.ts (runLookups, the Appointments
+  tab's code): at most 4 at once (LOOKUPS_AT_ONCE), starts at least 150
+  ms apart (LOOKUP_SPACING_MS), none started after 8 s
+  (LOOKUP_BUDGET_MS), in this order: forms, insurance, receipts. One
+  limiter PER LOAD: two loads at the same moment (two computers) pace
+  separately — known; a process-wide limiter is not built. What was not
+  reached is "could not check" or no tag. The only answer remembered is
+  a signed receipt, in the server's memory for the clinic day, by task
+  id (at most 2,000): it cannot go back within the day. Forms are asked
+  on every load (see New patients); insurance on file is the
+  Appointments tab's memory. Everything else is asked again on every
+  load. The memory is a saving only: after a restart the patients are
+  asked again.
 - Refreshing: the brief loads when its tab is first shown, then stays
   mounted. It refreshes by itself once it is 15 minutes old (REFRESH_MS;
   builder's call) while this tab is showing and the browser tab is
@@ -926,34 +963,68 @@ anyone on a last visit) before it is relied on.
   dashboard lock. A refresh never blanks the page; only the reply to
   the latest request is shown. A refresh that fails keeps the brief
   under "The brief could not be updated. This brief is from 7:42 am."; a
-  first load that fails shows the error and Try again. First load: every
-  heading is on the page at once with "Loading…". More sessions than
-  could be read: a caution banner says some may be missing.
-- One part failing never blanks the page. Sessions unreadable: New
-  patients and Approved visits each say "Practice Better could not be
-  reached for this part. The rest of the brief is up to date." with Try
-  again, and the four tiles fed by sessions show "—"; Herbal orders
+  first load that fails shows the error and Try again. A reply with
+  NEITHER part (Practice Better down, or the load's sign-in failed) is a
+  failed load too (mergeBrief answers "failed"): on a refresh the brief
+  stays under "Practice Better could not be reached. This brief is from
+  7:42 am."; on a first load there is ONE banner, "Practice Better could
+  not be reached.", with Try again, and no section repeats it. First
+  load: every heading is on the page at once with "Loading…". More
+  sessions than could be read: a caution banner says some may be
+  missing. Only that page-level failure banner is an alert; a section's
+  failed or kept message and "Loading…" are statuses, so an outage is
+  not three alerts at once.
+- One part failing never blanks the page, and a refresh with a part
+  down never wipes that part off it (do not regress: good content must
+  not give way to an error). On a refresh of the SAME clinic day, a part
+  Practice Better could not give is kept from the brief on screen
+  (mergeBrief in brief-look.ts, pure, tested), with the time it was
+  really read — kept twice, it keeps the first time — and its sections
+  say above their content "Practice Better could not be reached for
+  this part. This list is from 7:42 am." with Try again; the tiles are
+  counted from what is shown. Nothing is kept across a change of day.
+  With nothing to keep (a first load, a new day): sessions unreadable —
+  New patients and Approved visits each say "Practice Better could not
+  be reached for this part. The rest of the brief is up to date." with
+  Try again, and the four tiles fed by sessions show "—"; Herbal orders
   still show. Tasks unreadable: the same, in Herbal orders and its tile
   only. Our patients table unreadable: 500 "Database error" for the
   whole brief (names would be wrong everywhere).
 - Mounting (builder's calls): the brief is mounted only once it is
   shown (an address with another ?tab does not load it), and Check-ins
-  now loads the first time it is opened instead of with the page.
-  Loading either unseen would write a "viewed" row to the audit log for
-  a list nobody looked at. Patients is still mounted from the start.
+  now loads the first time it is opened instead of with the page (do
+  not regress: loading either unseen would write a "viewed" row to the
+  audit log for a list nobody looked at). Patients is still mounted
+  from the start.
 - The routes are dashboardRoutes (401, 423 when locked, no-store). GET
   /api/admin/brief: `day`, `fetchedAt`, `today` (null = sessions could
-  not be read) and `herbal` (null = tasks could not be read); 500
-  "Database error". GET /api/admin/brief/goals: the three goals, month,
-  week, day. PUT {period, text}: 400 "Bad request", "Unknown goal" or "A
-  goal is at most 500 characters."; 500 "Database error".
+  not be read) and `herbal` (null = tasks could not be read) — both
+  null when the load's sign-in failed; 500 "Database error". GET
+  /api/admin/brief/goals: the three goals, month, week, day. PUT
+  {period, text}: 400 "Bad request", "Unknown goal" or "A goal is at
+  most 500 characters."; 500 "Database error".
 - Audit: action brief_view ("Viewed the daily brief"; detail = the day;
   patients = those named in New patients, Approved visits and Herbal
   orders who are in our table), at most once per 15 minutes for the
   same person and day (recordStaffActionOnce). No row when neither part
-  loaded (nothing was shown). Migration 0024 adds the action and the
-  brief_goals table; the owner ran `rac-migrate` for it on 2026-12-08,
-  after pull request #96 was merged.
+  loaded (nothing was shown).
+- Known, accepted limits (found in review — not bugs to find again):
+  (1) a receipt for an earlier order, signed days AFTER a refill was
+  ordered, is credited to the refill — what Practice Better sends
+  cannot tell the two apart; (2) with the "anywhere in the note" rule,
+  a date written after the word "visit" without a year reads as a
+  count — in December "Next visit 12/9" would show "Over the approved
+  count · 12 of 9" and "visit 12/12" "Last approved visit · 12 of 12"
+  (the owner's decision; the note is shown beside the pill); (3) the
+  three kinds of count have not yet been run against real notes (the
+  owner's check of 2026-12-07 was under the single-count rule); (4) a
+  Herbal Med task created as a task assigned to a CLIENT, not a team
+  task, would not be listed (`type=consultant`); (5) Practice Better's
+  timestamp format for `dueDate`, `dateCompleted` and `dateCreated`
+  (with or without an offset) is unverified; (6) the page's behaviours
+  — the goal editor surviving a refresh, long notes wrapping, the fold —
+  are held by a browser walk that is not in the repository (the project
+  has no component tests).
 - What the gate found (the owner's two runs of the shape check,
   2026-12-08): G1 — the site's key sees the tasks; the Herbal Med tasks
   are the team's `consultant` tasks (7 open, team-shared), while the
@@ -978,12 +1049,14 @@ anyone on a last visit) before it is relied on.
   Visit, receipt form, the three visit counts, Due, Date Ordered,
   Balance) exist in TWO copies, because a script cannot import from
   src; brief.test.ts holds each pair together. Change both.
-- Pieces beside the files above: lookup-pool.ts (the shared limiter);
-  fetchOpenTaskItems and fetchFormRequestItems in practice-better.ts
-  (the task list walks pages through fetchPagedItems, shared with
-  fetchDaySessionItems); BriefPanel.tsx and the `Brief*.tsx` pieces
-  beside it; Pill (admin/ui/StatusPill.tsx); `.ui-section-edge`,
-  `.ui-edge-*` and `.ui-fold` in staff-theme.css;
+- Pieces beside the files above: lookup-pool.ts (the limiter's code,
+  shared with the Appointments tab); fetchOpenTaskItems and
+  fetchFormRequestItems in practice-better.ts (the task list walks pages
+  through fetchPagedItems, shared with fetchDaySessionItems); shownName
+  in appointments.ts (the name rule, one copy for both tabs);
+  BriefPanel.tsx and the `Brief*.tsx` pieces beside it (NoteBox and
+  WRAP in BriefSection.tsx); Pill (admin/ui/StatusPill.tsx);
+  `.ui-section-edge`, `.ui-edge-*` and `.ui-fold` in staff-theme.css;
   supabase/migrations/0024_daily_brief.sql.
 
 ## Dashboard check-ins
@@ -1118,8 +1191,9 @@ src/app/admin/dashboard/appointment-look.ts.
   everything the clinic does): the day's list signs in once, and the
   load's look-ups share one more sign-in (none at all on a day with no
   insurance appointment); one look-up per patient with an insurance
-  appointment, through the dashboard's one look-up limiter (runLookups,
-  src/lib/lookup-pool.ts, shared with the Daily Brief; the
+  appointment, through the dashboard's look-up limiter (runLookups,
+  src/lib/lookup-pool.ts — the same code as the Daily Brief's, one
+  limiter per load; the
   INSURANCE_LOOKUP* names stay in appointments-server.ts as aliases):
   at most four at once (LOOKUPS_AT_ONCE), each
   started at least 150 ms after the one before
