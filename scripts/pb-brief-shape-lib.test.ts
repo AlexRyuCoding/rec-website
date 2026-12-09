@@ -17,6 +17,8 @@ const lib = require("./pb-brief-shape-lib.js") as {
   INITIAL_VISIT_PATTERN: RegExp;
   RECEIPT_FORM_PATTERN: RegExp;
   VISIT_COUNT_PATTERN: RegExp;
+  MONTH_VISIT_PATTERN: RegExp;
+  ANNUAL_COUNT_PATTERN: RegExp;
   DUE_LINE_PATTERN: RegExp;
   ORDERED_LINE_PATTERN: RegExp;
   BALANCE_LINE_PATTERN: RegExp;
@@ -77,6 +79,18 @@ const sessions = [
     internalNotesHistory: [{ notes: `Visit 12/12 ${S}` }],
   },
   { id: `${S}-s4`, service: { name: S }, clientRecord: { id: `${S}-E` } },
+  {
+    id: `${S}-s5`,
+    service: { name: `Follow Up ${S}` },
+    clientRecord: { id: `${S}-F` },
+    internalNotesHistory: [{ notes: `Annual 23/24 | Dec Visit 2/2 ${S}` }],
+  },
+  {
+    id: `${S}-s6`,
+    service: { name: `Follow Up ${S}` },
+    clientRecord: { id: `${S}-G` },
+    internalNotesHistory: [{ notes: `Annual Visit 9/20 ${S}` }],
+  },
 ];
 
 type Check = {
@@ -215,11 +229,19 @@ describe("summarizeBriefShape", () => {
 
   it("G4: visit counts in today's notes", () => {
     const text = out();
-    expect(text).toContain("sessions that day: 4");
-    expect(text).toContain("  with internal notes: 3/4");
-    expect(text).toContain('  notes containing the word "visit": 3/4');
-    expect(text).toContain("  notes where the rule reads a visit count: 2/4");
-    expect(text).toContain("    last 1 | one left 1 | more left 0 | over 0");
+    expect(text).toContain("sessions that day: 6");
+    expect(text).toContain("  with internal notes: 5/6");
+    expect(text).toContain('  notes containing the word "visit": 5/6');
+    expect(text).toContain("  notes where the rule reads a visit count: 4/6");
+    expect(text).toContain(
+      "    approval: last 1 | one left 1 | more left 0 | over 0"
+    );
+    expect(text).toContain(
+      "    year: last 0 | one left 1 | more left 1 | over 0"
+    );
+    expect(text).toContain(
+      "    month: last 1 | one left 0 | more left 0 | over 0"
+    );
   });
 
   it("says on stdout that the sessions could not be read", () => {
@@ -236,7 +258,7 @@ describe("summarizeBriefShape", () => {
     expect(text).not.toContain("sessions that day: 0");
     expect(text).not.toMatch(/SENTINEL/);
     expect(out({ ...input(), sessionsCheck: { ok: true } })).toContain(
-      "sessions that day: 4"
+      "sessions that day: 6"
     );
   });
 

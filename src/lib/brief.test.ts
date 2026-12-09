@@ -20,7 +20,7 @@ import {
   parsePbFormRequests,
   parsePbTasks,
   receiptSignedSince,
-  visitCountFromNote,
+  visitCountsFromNote,
   visitsRunningOut,
   type OpenTask,
 } from "./brief";
@@ -41,39 +41,76 @@ describe("isInitialVisit", () => {
   });
 });
 
-describe("visitCountFromNote", () => {
-  it("reads a count anywhere in the note", () => {
-    expect(visitCountFromNote("COPAY $10, Visit 4/5")).toEqual({
-      used: 4,
-      approved: 5,
-    });
-    expect(visitCountFromNote("Dr. X | WC One Call $0 | Visit 6/12")).toEqual({
-      used: 6,
-      approved: 12,
-    });
-    expect(visitCountFromNote("visit 12 / 12")).toEqual({
-      used: 12,
-      approved: 12,
-    });
-    expect(visitCountFromNote("Visit #3 of 6")).toEqual({
-      used: 3,
-      approved: 6,
-    });
-    expect(visitCountFromNote("Visits: 2/8")).toEqual({
-      used: 2,
-      approved: 8,
-    });
-    expect(visitCountFromNote("Follow up visit 3/6 today")).toEqual({
-      used: 3,
-      approved: 6,
-    });
+describe("visitCountsFromNote", () => {
+  const approval = (used: number, approved: number) => ({
+    scope: "approval",
+    used,
+    approved,
+  });
+
+  it("reads one approval count anywhere in the note", () => {
+    const cases: [string, number, number][] = [
+      ["COPAY $10, Visit 4/5", 4, 5],
+      ["Dr. X | WC One Call $0 | Visit 6/12", 6, 12],
+      ["visit 12 / 12", 12, 12],
+      ["Visit #3 of 6", 3, 6],
+      ["Visits: 2/8", 2, 8],
+      ["Follow up visit 3/6 today", 3, 6],
+      ["Dr. Bob | COPAY $10 | Visit 4/5 | Expires 12/10/2026", 4, 5],
+      ["Dr. X | COPAY $0 | Exp 12/21/26 | Visit 1/5", 1, 5],
+      ["Copay: $30 | Exp 11/07/26 ~ ext to 12/05/26 | Visit 8/8 *MNR", 8, 8],
+    ];
+    for (const [note, used, approved] of cases) {
+      expect(visitCountsFromNote(note), note).toEqual([
+        approval(used, approved),
+      ]);
+    }
+  });
+
+  it("reads the year and the month, and never also as an approval", () => {
     expect(
-      visitCountFromNote("Dr. Bob | COPAY $10 | Visit 4/5 | Expires 12/10/2026")
-    ).toEqual({ used: 4, approved: 5 });
+      visitCountsFromNote("NO CPS | Copay: $0 | Annual 2/24 | Dec Visit 1/2")
+    ).toEqual([
+      { scope: "year", used: 2, approved: 24 },
+      { scope: "month", used: 1, approved: 2 },
+    ]);
+    expect(
+      visitCountsFromNote("CPS July 1 - June 20 | Annual Visit 9/20")
+    ).toEqual([{ scope: "year", used: 9, approved: 20 }]);
+    expect(
+      visitCountsFromNote("Visit 4/5 | Annual 23/24 | December visit 2 of 2")
+    ).toEqual([
+      approval(4, 5),
+      { scope: "year", used: 23, approved: 24 },
+      { scope: "month", used: 2, approved: 2 },
+    ]);
+    expect(visitCountsFromNote("Sept. Visit 2/2")).toEqual([
+      { scope: "month", used: 2, approved: 2 },
+    ]);
+    expect(visitCountsFromNote("may visit 1/2")).toEqual([
+      { scope: "month", used: 1, approved: 2 },
+    ]);
+  });
+
+  it("takes the first of each scope, and a second month is not an approval", () => {
+    expect(visitCountsFromNote("Visit 1/5 | Visit 2/5")).toEqual([
+      approval(1, 5),
+    ]);
+    expect(visitCountsFromNote("Dec Visit 1/2 | Jan Visit 1/2")).toEqual([
+      { scope: "month", used: 1, approved: 2 },
+    ]);
+    expect(visitCountsFromNote("Annual 1/24 | Annual Visit 2/24")).toEqual([
+      { scope: "year", used: 1, approved: 24 },
+    ]);
   });
 
   it("refuses what is not a count", () => {
     for (const note of [
+      "Unlimited Visits | Copay $15",
+      "Annual 12/10/2026",
+      "Dec Visit 12/10/2026",
+      "Annual 0/24",
+      "Dec Visit 1/0",
       "Visit 12/10/2026",
       "Visit 4/5/26",
       "Visit 0/5",
@@ -82,32 +119,84 @@ describe("visitCountFromNote", () => {
       "revisit 4/5",
       "Visit soon",
     ]) {
-      expect(visitCountFromNote(note), note).toBeNull();
+      expect(visitCountsFromNote(note), note).toEqual([]);
     }
   });
 });
 
 describe("visitsRunningOut", () => {
-  it("names the kind", () => {
-    expect(visitsRunningOut(["Visit 5/5"])).toEqual({
-      used: 5,
-      approved: 5,
+  it("names the kind for the approval", () => {
+    expect(visitsRunningOut(["Visit 5/5"])).toEqual([
+      { scope: "approval", kind: "last", used: 5, approved: 5 },
+    ]);
+    expect(visitsRunningOut(["Visit 4/5"])[0]).toMatchObject({
+      scope: "approval",
+      kind: "one_left",
+    });
+    expect(visitsRunningOut(["Visit 6/5"])[0]).toMatchObject({
+      scope: "approval",
+      kind: "over",
+    });
+    expect(visitsRunningOut(["Visit 1/1"])[0].kind).toBe("last");
+  });
+
+  it("names the kind for the year and the month", () => {
+    expect(visitsRunningOut(["Annual 24/24"])).toEqual([
+      { scope: "year", kind: "last", used: 24, approved: 24 },
+    ]);
+    expect(visitsRunningOut(["Annual 23/24"])[0]).toMatchObject({
+      scope: "year",
+      kind: "one_left",
+    });
+    expect(visitsRunningOut(["Annual 25/24"])[0]).toMatchObject({
+      scope: "year",
+      kind: "over",
+    });
+    expect(visitsRunningOut(["Dec Visit 2/2"])[0]).toMatchObject({
+      scope: "month",
       kind: "last",
     });
-    expect(visitsRunningOut(["Visit 4/5"])?.kind).toBe("one_left");
-    expect(visitsRunningOut(["Visit 6/5"])?.kind).toBe("over");
-    expect(visitsRunningOut(["Visit 1/1"])?.kind).toBe("last");
+    expect(visitsRunningOut(["Dec Visit 3/2"])[0]).toMatchObject({
+      scope: "month",
+      kind: "over",
+    });
   });
 
   it("says nothing when there is nothing to say", () => {
-    expect(visitsRunningOut(["Visit 3/5"])).toBeNull();
-    expect(visitsRunningOut([])).toBeNull();
-    expect(visitsRunningOut(["no count"])).toBeNull();
+    for (const notes of [
+      ["Visit 3/5"],
+      [],
+      ["no count"],
+      ["Unlimited Visits"],
+      ["Dec Visit 1/2"],
+      ["Annual 2/24 | Dec Visit 1/2"],
+      ["Annual 2/24", "Visit 5/5"],
+    ]) {
+      expect(visitsRunningOut(notes), notes.join(" / ")).toEqual([]);
+    }
   });
 
-  it("lets the newest note with a count decide", () => {
-    expect(visitsRunningOut(["call patient", "Visit 5/5"])?.kind).toBe("last");
-    expect(visitsRunningOut(["Visit 2/5", "Visit 5/5"])).toBeNull();
+  it("gives every flag, in the order approval, year, month", () => {
+    expect(
+      visitsRunningOut(["Annual 23/24 | Dec Visit 2/2"]).map((f) => [
+        f.scope,
+        f.kind,
+      ])
+    ).toEqual([
+      ["year", "one_left"],
+      ["month", "last"],
+    ]);
+    expect(
+      visitsRunningOut(["Visit 5/5 | Annual 24/24 | Dec Visit 2/2"]).map(
+        (f) => f.scope
+      )
+    ).toEqual(["approval", "year", "month"]);
+  });
+
+  it("lets the newest note with any count decide", () => {
+    expect(visitsRunningOut(["call patient", "Visit 5/5"])[0].kind).toBe(
+      "last"
+    );
   });
 });
 
@@ -548,6 +637,8 @@ describe("the copies agree", () => {
     "INITIAL_VISIT_PATTERN",
     "RECEIPT_FORM_PATTERN",
     "VISIT_COUNT_PATTERN",
+    "MONTH_VISIT_PATTERN",
+    "ANNUAL_COUNT_PATTERN",
     "DUE_LINE_PATTERN",
     "ORDERED_LINE_PATTERN",
     "BALANCE_LINE_PATTERN",

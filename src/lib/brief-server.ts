@@ -39,8 +39,7 @@ import {
   type Glance,
   type HerbalOrder,
   type OpenTask,
-  type VisitCount,
-  type VisitsKind,
+  type VisitFlag,
 } from "./brief";
 import { runLookups, type LookupJob } from "./lookup-pool";
 import {
@@ -70,8 +69,7 @@ export interface BriefReply {
     cancelled: number;
     complete: boolean;
     newPatients: (BriefPerson & { forms: FormsAnswer })[];
-    visits: (BriefPerson &
-      VisitCount & { kind: VisitsKind; internalNotes: string[] })[];
+    visits: (BriefPerson & { flags: VisitFlag[]; internalNotes: string[] })[];
     insurance: { none: number; unknown: number };
   };
   // null = the tasks could not be read.
@@ -305,9 +303,9 @@ export async function loadBrief(
   let today: BriefReply["today"] = null;
   if (sessions && parsed) {
     const visits = individual.flatMap((a) => {
-      const running = visitsRunningOut(a.internalNotes);
-      return running
-        ? [{ ...personOf(a), ...running, internalNotes: a.internalNotes }]
+      const flags = visitsRunningOut(a.internalNotes);
+      return flags.length > 0
+        ? [{ ...personOf(a), flags, internalNotes: a.internalNotes }]
         : [];
     });
     today = {

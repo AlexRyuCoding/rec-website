@@ -163,9 +163,7 @@ describe("loadBrief", () => {
     expect(today.visits[0]).toMatchObject({
       id: "s3",
       name: "First3 Last3",
-      used: 4,
-      approved: 5,
-      kind: "one_left",
+      flags: [{ scope: "approval", kind: "one_left", used: 4, approved: 5 }],
       internalNotes: ["COPAY $10, Visit 4/5"],
     });
     expect(today.insurance).toEqual({ none: 1, unknown: 0 });
@@ -222,6 +220,29 @@ describe("loadBrief", () => {
         fetchForms: forms({}),
       })
     ).rejects.toThrow();
+  });
+
+  it("a visit row carries one flag per limit that is running out", async () => {
+    const db = fakeSupabase({ patients: [patient(1), patient(2)] });
+    const { reply } = await loadBrief(db.client, NOW, {
+      ...base(),
+      fetchDay: list([
+        session("s1", "pb-1", "09:00", INS_FOLLOW, {
+          internalNotesHistory: [{ notes: "Annual 23/24 | Dec Visit 2/2" }],
+        }),
+        session("s2", "pb-2", "10:00", INS_FOLLOW, {
+          internalNotesHistory: [{ notes: "Annual 2/24 | Dec Visit 1/2" }],
+        }),
+      ]),
+      fetchTasks: list([]),
+      fetchForms: forms({}),
+      fetchRecord: async () => withNone,
+    });
+    expect(reply.today!.visits.map((v) => v.id)).toEqual(["s1"]);
+    expect(reply.today!.visits[0].flags).toEqual([
+      { scope: "year", kind: "one_left", used: 23, approved: 24 },
+      { scope: "month", kind: "last", used: 2, approved: 2 },
+    ]);
   });
 
   it("two Initial Visits for one patient are one row", async () => {

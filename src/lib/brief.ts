@@ -24,15 +24,21 @@ import {
   type KnownPatient,
 } from "./appointments";
 
-// The seven patterns below are copies of the ones in
+// The nine patterns below are copies of the ones in
 // scripts/pb-brief-shape-lib.js (a script cannot import from src);
 // brief.test.ts holds each pair together. Change both.
 const HERBAL_TITLE_PATTERN = /^[^\p{L}]*herbal\s+med/iu;
 const INITIAL_VISIT_PATTERN = /\binitial\s+visit\b/i;
 const RECEIPT_FORM_PATTERN = /^\s*herbal\s+medicine\s+receipt\b/i;
-// The first match anywhere in a note.
+// The first match anywhere in a note: the approval ("Visit 4/5"). The month
+// ("Dec Visit 1/2") and the year ("Annual 2/24") have their own patterns and
+// are taken out of the text before this one reads it.
 const VISIT_COUNT_PATTERN =
   /\bvisits?\s*[#:]?\s*(\d{1,3})\s*(?:\/|of)\s*(\d{1,3})(?!\d|\s*\/\s*\d)/i;
+const MONTH_VISIT_PATTERN =
+  /\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s+visits?\s*[#:]?\s*(\d{1,3})\s*(?:\/|of)\s*(\d{1,3})(?!\d|\s*\/\s*\d)/i;
+const ANNUAL_COUNT_PATTERN =
+  /\bannual(?:\s+visits?)?\s*[#:]?\s*(\d{1,3})\s*(?:\/|of)\s*(\d{1,3})(?!\d|\s*\/\s*\d)/i;
 const DUE_LINE_PATTERN =
   /^\s*due(?:\s+date)?\s*[:-]?\s*(?:[a-z]{3,9}\.?,?\s+)?(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})\s*$/i;
 const ORDERED_LINE_PATTERN =
@@ -54,34 +60,83 @@ export interface VisitCount {
   approved: number;
 }
 
-// The count a note carries ("Visit 4/5"): the first match anywhere in it. A
-// note only carries its own appointment's count (the owner confirmed). A
-// zero on either side is not a count.
-export function visitCountFromNote(note: string): VisitCount | null {
-  const m = VISIT_COUNT_PATTERN.exec(note);
+export type VisitScope = "approval" | "year" | "month";
+export type VisitsKind = "last" | "one_left" | "over";
+export interface VisitFlag extends VisitCount {
+  scope: VisitScope;
+  kind: VisitsKind;
+}
+
+// What one pattern reads from a text: its first match, or null. A zero on
+// either side is not a count.
+function firstCount(
+  pattern: RegExp,
+  textIn: string
+): { count: VisitCount } | null {
+  const m = pattern.exec(textIn);
   if (!m) return null;
   const used = Number(m[1]);
   const approved = Number(m[2]);
-  return used > 0 && approved > 0 ? { used, approved } : null;
+  if (!(used > 0 && approved > 0)) return null;
+  return { count: { used, approved } };
 }
 
-export type VisitsKind = "last" | "one_left" | "over";
+// Every match of a pattern, as spans, so each can be blanked out.
+function spansOf(pattern: RegExp, textIn: string): [number, number][] {
+  const global = new RegExp(pattern.source, "gi");
+  return [...textIn.matchAll(global)].map((m) => [
+    m.index,
+    m.index + m[0].length,
+  ]);
+}
 
-// Notes come newest first; the first note that holds a count decides, so a
-// newer "Visit 2/5" is not overruled by an older "Visit 5/5".
-export function visitsRunningOut(
-  internalNotes: string[]
-): (VisitCount & { kind: VisitsKind }) | null {
-  for (const note of internalNotes) {
-    const count = visitCountFromNote(note);
-    if (!count) continue;
-    const { used, approved } = count;
-    if (used === approved) return { ...count, kind: "last" };
-    if (used === approved - 1) return { ...count, kind: "one_left" };
-    if (used > approved) return { ...count, kind: "over" };
-    return null;
+// The counts one note carries, at most one per scope, in the order approval,
+// year, month: the first match of each. A note only carries its own
+// appointment's counts (the owner confirmed). The month's and the year's
+// matches are found first and taken out of the text (blanked, same length),
+// and the approval pattern reads what is left — so "Dec Visit 1/2" and
+// "Annual Visit 9/20" are never also an approval count, and neither is a
+// second month. Either number 0 means that count is not read.
+export function visitCountsFromNote(
+  note: string
+): (VisitCount & { scope: VisitScope })[] {
+  const year = firstCount(ANNUAL_COUNT_PATTERN, note);
+  const month = firstCount(MONTH_VISIT_PATTERN, note);
+  let rest = note;
+  for (const [from, to] of [
+    ...spansOf(ANNUAL_COUNT_PATTERN, note),
+    ...spansOf(MONTH_VISIT_PATTERN, note),
+  ]) {
+    rest = rest.slice(0, from) + " ".repeat(to - from) + rest.slice(to);
   }
-  return null;
+  const approval = firstCount(VISIT_COUNT_PATTERN, rest);
+  const found: (VisitCount & { scope: VisitScope })[] = [];
+  if (approval) found.push({ scope: "approval", ...approval.count });
+  if (year) found.push({ scope: "year", ...year.count });
+  if (month) found.push({ scope: "month", ...month.count });
+  return found;
+}
+
+// Notes come newest first; the first note that holds ANY count decides for
+// every scope — even if it flags nothing, older notes are not consulted — so a
+// newer "Visit 2/5" is not overruled by an older "Visit 5/5". Approval and
+// year: last / one_left / over. A month is flagged only at last / over: one
+// left in a month of two is ordinary.
+export function visitsRunningOut(internalNotes: string[]): VisitFlag[] {
+  for (const note of internalNotes) {
+    const counts = visitCountsFromNote(note);
+    if (counts.length === 0) continue;
+    const flags: VisitFlag[] = [];
+    for (const { scope, used, approved } of counts) {
+      let kind: VisitsKind | null = null;
+      if (used === approved) kind = "last";
+      else if (used > approved) kind = "over";
+      else if (used === approved - 1 && scope !== "month") kind = "one_left";
+      if (kind) flags.push({ scope, kind, used, approved });
+    }
+    return flags;
+  }
+  return [];
 }
 
 // ---- Herbal orders --------------------------------------------------------
