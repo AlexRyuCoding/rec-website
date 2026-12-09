@@ -178,7 +178,8 @@ export function clinicTime(ms: number): string {
     .toLowerCase();
 }
 
-const STALE_WORDS: Record<Goal["period"], string> = {
+// "not changed this month" on the screen; "Goal · this month" on paper.
+export const GOAL_PERIOD_WORDS: Record<Goal["period"], string> = {
   month: "this month",
   week: "this week",
   day: "today",
@@ -198,7 +199,7 @@ export function goalChangedLine(goal: Goal, nowMs: number): string {
           day: "numeric",
         })}`;
   return goal.stale
-    ? `${line} · not changed ${STALE_WORDS[goal.period]}`
+    ? `${line} · not changed ${GOAL_PERIOD_WORDS[goal.period]}`
     : line;
 }
 
@@ -264,6 +265,19 @@ export function herbalSummary(orders: HerbalOrder[]): string {
   if (owe > 0) parts.push(`${owe} owe`);
   return parts.join(" · ");
 }
+
+// Words the screen and the paper share: a list with nothing in it, a list
+// that is not whole, a task with no note.
+export const EMPTY_LINE = {
+  newPatients: "No new patients today.",
+  visits: "Nobody today is on a last approved visit or the one before it.",
+  herbal: "No herbal orders are open.",
+} as const;
+export const TODAY_INCOMPLETE =
+  "Today has more appointments than could be read. Some may be missing from this brief.";
+export const HERBAL_INCOMPLETE =
+  "There are more open tasks than could be read. This list is incomplete.";
+export const NO_TASK_NOTE = "No note on this task.";
 
 // What is on screen: the latest reply, with any part kept from an earlier
 // load of the SAME clinic day. `todayFrom` / `herbalFrom`: the ISO time a
@@ -428,4 +442,44 @@ export function glanceTiles(reply: BriefReply): GlanceTile[] {
   }
 
   return [appointments, newPatients, visits, herbal, insurance];
+}
+
+// ---- The printed brief (BriefPrint.tsx) ----
+
+// A section's list in two halves for the paper's two columns, in order: the
+// first half is the shortest run from the start whose weight is at least
+// half of the whole (one item, at least, when there is any). `weight`: an
+// estimate of an item's printed height, enough to balance the columns. The
+// page splits the list itself, rather than CSS columns, so the browser
+// knows the section's true height when it keeps the section on one page.
+export function twoHalves<T>(
+  items: T[],
+  weight: (item: T) => number
+): [T[], T[]] {
+  const total = items.reduce((sum, item) => sum + weight(item), 0);
+  let run = 0;
+  for (let i = 0; i < items.length; i++) {
+    run += weight(items[i]);
+    if (run >= total / 2) return [items.slice(0, i + 1), items.slice(i + 1)];
+  }
+  return [items.slice(), []];
+}
+
+// "As of 7:42 am": the time the figures on the paper are from (when the
+// brief was read), in clinic time — not when the button was pressed.
+export function asOfLine(fetchedAt: string): string {
+  return `As of ${clinicTime(Date.parse(fetchedAt))}`;
+}
+
+// The patients a printed brief names, for its audit row: everyone in New
+// patients, Approved visits and Herbal orders who is in our table, once.
+export function printedPatientIds(reply: BriefReply): string[] {
+  const ids = [
+    ...(reply.today?.newPatients ?? []),
+    ...(reply.today?.visits ?? []),
+    ...(reply.herbal?.orders ?? []),
+  ]
+    .map((row) => row.patientId)
+    .filter((id): id is string => id !== null);
+  return [...new Set(ids)];
 }

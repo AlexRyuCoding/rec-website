@@ -7,7 +7,14 @@ import Banner from "../ui/Banner";
 import Button from "../ui/Button";
 import { Pill } from "../ui/StatusPill";
 import BriefSection, { NoteBox, WRAP } from "./BriefSection";
-import { dueLook, herbalSummary, orderTags } from "./brief-look";
+import {
+  dueLook,
+  EMPTY_LINE,
+  HERBAL_INCOMPLETE,
+  herbalSummary,
+  NO_TASK_NOTE,
+  orderTags,
+} from "./brief-look";
 
 // Herbal orders: every open "Herbal Med" task in Practice Better, soonest
 // due first. One line per order; its task note opens under it ("Details").
@@ -82,7 +89,7 @@ function Order({
           <NoteBox
             label="Task note"
             notes={order.note === null ? [] : [order.note]}
-            none="No note on this task."
+            none={NO_TASK_NOTE}
             className="mb-0.5 mt-2"
           />
         </div>
@@ -139,7 +146,7 @@ export default function BriefHerbal({
       // An incomplete list with no order read says that, never "none open".
       empty={
         orders.length === 0 && herbal?.complete !== false
-          ? "No herbal orders are open."
+          ? EMPTY_LINE.herbal
           : undefined
       }
       foot="Every open “Herbal Med” task in Practice Better, soonest due first. Tick the task there when the order is done and it leaves this list."
@@ -152,7 +159,7 @@ export default function BriefHerbal({
           tone="caution"
           className={`mx-[18px] mt-3 ${orders.length === 0 ? "mb-3" : ""}`}
         >
-          There are more open tasks than could be read. This list is incomplete.
+          {HERBAL_INCOMPLETE}
         </Banner>
       )}
       <div>

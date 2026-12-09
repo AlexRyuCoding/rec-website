@@ -105,7 +105,15 @@ function GoalEditor({
   );
 }
 
-export default function BriefGoals({ refreshKey }: { refreshKey: number }) {
+export default function BriefGoals({
+  refreshKey,
+  onGoals,
+}: {
+  refreshKey: number;
+  // Told the goals on screen whenever they change, for the printed brief;
+  // null = they could not be loaded (or are not loaded yet).
+  onGoals?: (goals: Goal[] | null) => void;
+}) {
   const [goals, setGoals] = useState<Goal[] | null>(null);
   // The last read failed (with goals on the page, they stay, and a quiet
   // line says they could not be updated).
@@ -162,6 +170,10 @@ export default function BriefGoals({ refreshKey }: { refreshKey: number }) {
       if (request === requestRef.current) setReading(false);
     }
   }, []);
+
+  useEffect(() => {
+    onGoals?.(goals);
+  }, [goals, onGoals]);
 
   // On first showing, and on every pressed Refresh of the brief.
   useEffect(() => {

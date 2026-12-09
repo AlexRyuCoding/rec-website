@@ -163,7 +163,12 @@ export default function AdminDashboard() {
     <div className="min-h-screen text-[15px] leading-normal text-ui-text">
       <Backdrop />
 
-      <header className="relative z-10 border-b border-ui-line bg-ui-panel shadow-lift-2">
+      {/* data-print-hide: the printed Daily Brief leaves it off the paper
+          (brief-print.css); printing any other tab is unchanged. */}
+      <header
+        data-print-hide=""
+        className="relative z-10 border-b border-ui-line bg-ui-panel shadow-lift-2"
+      >
         <div className="mx-auto max-w-[1280px] px-4 sm:px-6">
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5 pb-1.5 pt-3.5">
             <h1 className="text-xl font-semibold tracking-tight">
@@ -324,6 +329,7 @@ export default function AdminDashboard() {
       <Link
         href="/admin/patient-signin"
         aria-label="Patient sign-in kiosk"
+        data-print-hide=""
         className="fixed bottom-1.5 right-1.5 z-10 flex size-6 items-center justify-center rounded-full border border-ui-line bg-ui-panel text-ui-text-3 transition-colors duration-300 hover:text-ui-text"
       >
         <KeyRound aria-hidden className="size-3.5" />

@@ -7,6 +7,7 @@ import {
   REFRESH_MS,
   REFRESH_REST_MS,
   SECTION_LOOK,
+  asOfLine,
   dueLook,
   formsLook,
   glanceTiles,
@@ -16,6 +17,8 @@ import {
   mergeBrief,
   newPatientsSummary,
   orderTags,
+  printedPatientIds,
+  twoHalves,
   visitLook,
   visitsSummary,
   type SectionKey,
@@ -781,5 +784,95 @@ describe("refresh", () => {
   it("is every 15 minutes, resting 30 seconds", () => {
     expect(REFRESH_MS).toBe(900_000);
     expect(REFRESH_REST_MS).toBe(30_000);
+  });
+});
+
+describe("twoHalves", () => {
+  const byValue = (n: number) => n;
+
+  it("an empty list is two empty halves", () => {
+    expect(twoHalves([], byValue)).toEqual([[], []]);
+  });
+
+  it("one item is the first half alone", () => {
+    expect(twoHalves([3], byValue)).toEqual([[3], []]);
+  });
+
+  it("equal weights split evenly, the odd one in the first half", () => {
+    expect(twoHalves(["a", "b", "c", "d"], () => 4)).toEqual([
+      ["a", "b"],
+      ["c", "d"],
+    ]);
+    expect(twoHalves(["a", "b", "c", "d", "e"], () => 4)).toEqual([
+      ["a", "b", "c"],
+      ["d", "e"],
+    ]);
+  });
+
+  it("the first half is the shortest run from the start that weighs at least half", () => {
+    expect(twoHalves([10, 1, 1], byValue)).toEqual([[10], [1, 1]]);
+    expect(twoHalves([1, 1, 10], byValue)).toEqual([[1, 1, 10], []]);
+    expect(twoHalves([3, 3, 2, 4], byValue)).toEqual([
+      [3, 3],
+      [2, 4],
+    ]);
+  });
+
+  it("keeps the order: the halves read together are the list", () => {
+    const items = [5, 1, 7, 2, 2, 9, 1, 3];
+    const [a, b] = twoHalves(items, byValue);
+    expect([...a, ...b]).toEqual(items);
+  });
+});
+
+describe("asOfLine", () => {
+  it("says when the figures are from, in clinic time", () => {
+    expect(asOfLine("2026-12-07T15:42:00Z")).toBe("As of 7:42 am");
+    expect(asOfLine("2026-07-07T20:05:00Z")).toBe("As of 1:05 pm");
+  });
+});
+
+describe("printedPatientIds", () => {
+  const person = (id: string, patientId: string | null) => ({
+    id,
+    at: "2026-12-07T17:00:00Z",
+    patientId,
+    name: "Ann L.",
+    service: null,
+    practitioner: null,
+  });
+  it("everyone on the page who is in our table, once, in page order", () => {
+    const reply = {
+      day: "2026-12-07",
+      fetchedAt: "2026-12-07T15:42:00Z",
+      today: {
+        glance: { count: 0, firstAt: null, lastAt: null, byPractitioner: [] },
+        cancelled: 0,
+        complete: true,
+        newPatients: [
+          { ...person("s1", "p1"), forms: { status: "complete" } },
+          { ...person("s2", null), forms: { status: "complete" } },
+        ],
+        visits: [
+          { ...person("s3", "p2"), flags: [], internalNotes: [] },
+          { ...person("s4", "p1"), flags: [], internalNotes: [] },
+        ],
+        insurance: { total: 0, none: 0, unknown: 0 },
+      },
+      herbal: {
+        orders: [order({ id: "t1", patientId: "p3" }), order({ id: "t2" })],
+        complete: true,
+      },
+    } as BriefReply;
+    expect(printedPatientIds(reply)).toEqual(["p1", "p2", "p3"]);
+  });
+  it("a part that could not be loaded names nobody", () => {
+    const reply = {
+      day: "2026-12-07",
+      fetchedAt: "2026-12-07T15:42:00Z",
+      today: null,
+      herbal: null,
+    } as BriefReply;
+    expect(printedPatientIds(reply)).toEqual([]);
   });
 });

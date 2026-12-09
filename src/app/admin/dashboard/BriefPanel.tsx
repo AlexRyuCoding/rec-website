@@ -6,7 +6,8 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { RefreshCw } from "lucide-react";
+import { Printer, RefreshCw } from "lucide-react";
+import type { Goal } from "@/lib/brief-goals-server";
 import type { BriefPerson, BriefReply } from "@/lib/brief-server";
 import { leaveDashboard } from "@/lib/staff-login-redirect";
 import Banner from "../ui/Banner";
@@ -16,15 +17,19 @@ import { Pill } from "../ui/StatusPill";
 import { linkClass } from "../ui/styles";
 import BriefGoals from "./BriefGoals";
 import BriefHerbal from "./BriefHerbal";
+import BriefPrint from "./BriefPrint";
 import BriefSection, { NoteBox, SectionChip, WRAP } from "./BriefSection";
 import {
   clinicTime,
+  EMPTY_LINE,
   formsLook,
   glanceTiles,
   mergeBrief,
   newPatientsSummary,
+  printedPatientIds,
   REFRESH_MS,
   REFRESH_REST_MS,
+  TODAY_INCOMPLETE,
   visitLook,
   visitsSummary,
   type ShownBrief,
@@ -47,6 +52,11 @@ import {
 // is refreshed when it is REFRESH_MS old, not on a fixed beat, so a tab
 // that comes back after an hour refreshes at once).
 const CHECK_MS = 15_000;
+
+// A print is written to the audit log once: a second "about to print"
+// within this long (the browser's own Print command right after the
+// button, a print preview redrawn) writes nothing more.
+const PRINT_ONCE_MS = 2_000;
 
 // What a failed load says: on its own when there is no brief yet
 // (`message`), and before "This brief is from 7:42 am." over a brief that
@@ -251,6 +261,10 @@ export default function BriefPanel({
   const [resting, setResting] = useState(false);
   // Bumped by a pressed Refresh: the goals are read again too.
   const [goalsKey, setGoalsKey] = useState(0);
+  // The goals on screen, for the paper (null = not loaded).
+  const [goals, setGoals] = useState<Goal[] | null>(null);
+  // When the last print was written to the audit log (this computer's clock).
+  const lastPrintRef = useRef(0);
 
   // Only the reply to the latest request is shown.
   const requestRef = useRef(0);
@@ -343,6 +357,42 @@ export default function BriefPanel({
     };
   }, [active, load]);
 
+  // The paper (BriefPrint): while this tab is on show with a brief on it,
+  // <html> carries data-print="brief", so a print — from the Print button
+  // or the browser's own Print command — is the brief on paper; and each
+  // print is written to the audit log just before it happens. Without the
+  // attribute (another tab, no brief yet) printing is as it always was.
+  // The row is sent and not waited for: the print is never held up or
+  // stopped by it, and a refused row (signed out, locked) is left to the
+  // page's next request to deal with.
+  const printable = active && shown !== null;
+  useEffect(() => {
+    if (!printable) return;
+    const html = document.documentElement;
+    html.setAttribute("data-print", "brief");
+    const onBeforePrint = () => {
+      const current = shownRef.current;
+      if (!current) return;
+      const now = Date.now();
+      if (now - lastPrintRef.current < PRINT_ONCE_MS) return;
+      lastPrintRef.current = now;
+      fetch("/api/admin/brief/print", {
+        method: "POST",
+        keepalive: true,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          day: current.reply.day,
+          patientIds: printedPatientIds(current.reply),
+        }),
+      }).catch(() => {});
+    };
+    window.addEventListener("beforeprint", onBeforePrint);
+    return () => {
+      window.removeEventListener("beforeprint", onBeforePrint);
+      html.removeAttribute("data-print");
+    };
+  }, [printable]);
+
   const refresh = () => {
     void load();
     setGoalsKey((key) => key + 1);
@@ -359,112 +409,118 @@ export default function BriefPanel({
   const visits = today?.visits ?? [];
 
   return (
-    <div className="flex flex-col gap-4">
-      <Panel className="flex flex-wrap items-center gap-x-4 gap-y-2 px-[18px] py-3">
-        <h2 className="text-[26px] font-semibold leading-tight tracking-[-0.015em]">
-          {reply ? dayTitle(reply.day) : "Today"}
-        </h2>
-        <span
-          key={reply?.fetchedAt}
-          className="ui-fade-in ml-auto text-[13px] text-ui-text-3"
-        >
-          {reply && `Updated ${clock(reply.fetchedAt)}`}
-        </span>
-        <Button
-          variant="quiet"
-          onClick={refresh}
-          disabled={loading || resting}
-          aria-label="Refresh the brief"
-        >
-          <RefreshCw
-            aria-hidden
-            className={`size-4 ${loading ? "animate-spin motion-reduce:animate-none" : ""}`}
-          />
-          Refresh
-        </Button>
-      </Panel>
-
-      {failure && reply && (
-        <Banner tone="error" role="alert">
-          {failure.updated} This brief is from {clock(reply.fetchedAt)}.
-        </Banner>
-      )}
-      {failure && !reply && !loading && (
-        <div className="flex flex-wrap items-center gap-3">
-          <Banner tone="error" role="alert">
-            {failure.message}
-          </Banner>
-          <Button onClick={() => void load()}>Try again</Button>
-        </div>
-      )}
-      {today && !today.complete && (
-        <Banner tone="caution">
-          Today has more appointments than could be read. Some may be missing
-          from this brief.
-        </Banner>
-      )}
-
-      <BriefGoals refreshKey={goalsKey} />
-
-      {showSections && (
-        <>
-          <Glance reply={reply} onOpenAppointments={onOpenAppointments} />
-
-          <div className="grid items-start gap-4 min-[1100px]:grid-cols-[minmax(0,1.12fr)_minmax(0,1fr)]">
-            <div className="flex min-w-0 flex-col gap-4">
-              <BriefSection
-                section="newPatients"
-                state={todayState}
-                summary={newPatientsSummary(newPatients)}
-                empty={
-                  newPatients.length === 0
-                    ? "No new patients today."
-                    : undefined
-                }
-                foot="Anyone whose appointment today is an Initial Visit."
-                onRetry={() => void load()}
-                retrying={loading}
-                keptFrom={shown?.todayFrom ?? null}
-              >
-                <div>
-                  {newPatients.map((row) => (
-                    <NewPatientRow key={row.id} row={row} />
-                  ))}
-                </div>
-              </BriefSection>
-
-              <BriefSection
-                section="visits"
-                state={todayState}
-                summary={visitsSummary(visits)}
-                empty={
-                  visits.length === 0
-                    ? "Nobody today is on a last approved visit or the one before it."
-                    : undefined
-                }
-                foot="Read from the counts in today’s internal notes — “Visit 4/5”, “Annual 23/24”, “Dec Visit 2/2”. A note without a count is not listed."
-                onRetry={() => void load()}
-                retrying={loading}
-                keptFrom={shown?.todayFrom ?? null}
-              >
-                <div>
-                  {visits.map((row) => (
-                    <VisitRow key={row.id} row={row} />
-                  ))}
-                </div>
-              </BriefSection>
-            </div>
-
-            <BriefHerbal
-              herbal={reply ? reply.herbal : null}
-              loading={!reply}
-              onRetry={() => void load()}
-              retrying={loading}
-              keptFrom={shown?.herbalFrom ?? null}
+    <>
+      {/* The screen. Printing the brief hides it and shows the paper. */}
+      <div data-print-hide="" className="flex flex-col gap-4">
+        <Panel className="flex flex-wrap items-center gap-x-4 gap-y-2 px-[18px] py-3">
+          <h2 className="text-[26px] font-semibold leading-tight tracking-[-0.015em]">
+            {reply ? dayTitle(reply.day) : "Today"}
+          </h2>
+          <span
+            key={reply?.fetchedAt}
+            className="ui-fade-in ml-auto text-[13px] text-ui-text-3"
+          >
+            {reply && `Updated ${clock(reply.fetchedAt)}`}
+          </span>
+          <Button
+            variant="quiet"
+            onClick={refresh}
+            disabled={loading || resting}
+            aria-label="Refresh the brief"
+          >
+            <RefreshCw
+              aria-hidden
+              className={`size-4 ${loading ? "animate-spin motion-reduce:animate-none" : ""}`}
             />
+            Refresh
+          </Button>
+          <Button
+            variant="quiet"
+            onClick={() => window.print()}
+            disabled={shown === null}
+            aria-label="Print the brief"
+          >
+            <Printer aria-hidden className="size-4" />
+            Print
+          </Button>
+        </Panel>
+
+        {failure && reply && (
+          <Banner tone="error" role="alert">
+            {failure.updated} This brief is from {clock(reply.fetchedAt)}.
+          </Banner>
+        )}
+        {failure && !reply && !loading && (
+          <div className="flex flex-wrap items-center gap-3">
+            <Banner tone="error" role="alert">
+              {failure.message}
+            </Banner>
+            <Button onClick={() => void load()}>Try again</Button>
           </div>
-        </>
-      )}
-    </div>
+        )}
+        {today && !today.complete && (
+          <Banner tone="caution">{TODAY_INCOMPLETE}</Banner>
+        )}
+
+        <BriefGoals refreshKey={goalsKey} onGoals={setGoals} />
+
+        {showSections && (
+          <>
+            <Glance reply={reply} onOpenAppointments={onOpenAppointments} />
+
+            <div className="grid items-start gap-4 min-[1100px]:grid-cols-[minmax(0,1.12fr)_minmax(0,1fr)]">
+              <div className="flex min-w-0 flex-col gap-4">
+                <BriefSection
+                  section="newPatients"
+                  state={todayState}
+                  summary={newPatientsSummary(newPatients)}
+                  empty={
+                    newPatients.length === 0
+                      ? EMPTY_LINE.newPatients
+                      : undefined
+                  }
+                  foot="Anyone whose appointment today is an Initial Visit."
+                  onRetry={() => void load()}
+                  retrying={loading}
+                  keptFrom={shown?.todayFrom ?? null}
+                >
+                  <div>
+                    {newPatients.map((row) => (
+                      <NewPatientRow key={row.id} row={row} />
+                    ))}
+                  </div>
+                </BriefSection>
+
+                <BriefSection
+                  section="visits"
+                  state={todayState}
+                  summary={visitsSummary(visits)}
+                  empty={visits.length === 0 ? EMPTY_LINE.visits : undefined}
+                  foot="Read from the counts in today’s internal notes — “Visit 4/5”, “Annual 23/24”, “Dec Visit 2/2”. A note without a count is not listed."
+                  onRetry={() => void load()}
+                  retrying={loading}
+                  keptFrom={shown?.todayFrom ?? null}
+                >
+                  <div>
+                    {visits.map((row) => (
+                      <VisitRow key={row.id} row={row} />
+                    ))}
+                  </div>
+                </BriefSection>
+              </div>
+
+              <BriefHerbal
+                herbal={reply ? reply.herbal : null}
+                loading={!reply}
+                onRetry={() => void load()}
+                retrying={loading}
+                keptFrom={shown?.herbalFrom ?? null}
+              />
+            </div>
+          </>
+        )}
+      </div>
+      {printable && <BriefPrint shown={shown} goals={goals} />}
+    </>
   );
 }

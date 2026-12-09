@@ -1,0 +1,448 @@
+/* The Daily Brief on PAPER (BriefPrint.tsx): one US Letter sheet or more,
+   set like the front page of a small newspaper. The approved look is
+   docs/superpowers/specs/2026-12-08-daily-brief-print-mockup.html; this
+   file is its CSS, with every class prefixed bp-.
+
+   On a screen the sheet does not exist (display: none, below): it takes no
+   space and changes nothing. Everything else here applies only while
+   printing AND while the Daily Brief is the tab on show with a brief on it
+   (BriefPanel puts data-print="brief" on <html> then, and takes it off
+   again). Printing any other tab is exactly as it was. The page size, its
+   margins and the line at the foot of every sheet are an @page rule that
+   BriefPrint renders itself, so it too exists only while the sheet does.
+
+   Its colours are LITERAL on purpose, not the staff look's ui-* names:
+   paper is white whatever theme the dashboard is in, so the paper always
+   takes the LIGHT theme's values. Each one says which light-theme variable
+   of src/app/admin/staff-theme.css it mirrors — change it there, change it
+   here. Every status is also spelled out and carries a mark (⚠ ● ✓), so a
+   black-and-white print loses nothing but the colour. */
+
+.bp-sheet {
+  display: none;
+}
+
+@media print {
+  /* ---- The dashboard steps aside ---- */
+  html[data-print="brief"] [data-print-hide],
+  html[data-print="brief"] .staff-backdrop {
+    display: none !important;
+  }
+  /* Paper is white in the dark look too: a dark color-scheme would also
+     darken the page's margins, where the foot line is printed. */
+  html[data-print="brief"] {
+    color-scheme: light !important;
+  }
+  html[data-print="brief"],
+  html[data-print="brief"] body {
+    background: #fff !important;
+  }
+  /* The page's wrappers neither pad nor stretch the sheet: the @page
+     margins are the only margins. */
+  html[data-print="brief"] .min-h-screen {
+    min-height: 0 !important;
+  }
+  html[data-print="brief"] main {
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  /* ---- The sheet ---- */
+  html[data-print="brief"] .bp-sheet {
+    /* Light theme: --ui-st-complete (goals) */
+    --bp-goal: #a02463;
+    /* Light theme: --ui-st-doctor / -bg (the day, today at a glance) */
+    --bp-day: #0e675b;
+    --bp-day-bg: #e0ebea;
+    /* Light theme: --ui-st-called / -bg (new patients) */
+    --bp-new: #145c9f;
+    --bp-new-bg: #e3ebf3;
+    /* Light theme: --ui-st-waiting / -bg (approved visits) */
+    --bp-visits: #7d5200;
+    --bp-visits-bg: #faf0d6;
+    /* Light theme: --ui-st-in-use / -bg (herbal orders) */
+    --bp-herbal: #33691e;
+    --bp-herbal-bg: #e6f0dc;
+    /* Light theme: --ui-st-next / -bg (insurance) */
+    --bp-ins: #5438c0;
+    --bp-ins-bg: #eae7f7;
+    /* Light theme: --ui-st-open (a warning); its tint is the mockup's own */
+    --bp-warn: #ad3817;
+    --bp-warn-bg: #fbe9e3;
+    /* Light theme: --ui-st-in-use (done) */
+    --bp-done: #33691e;
+    /* Light theme: --ui-text (rules) and --ui-text-3 (a zero) */
+    --bp-rule: #1b2529;
+    --bp-quiet: #5a686e;
+    /* Light theme: --ui-panel-2 (a note's box) */
+    --bp-note-bg: #f4f6f5;
+    /* A thin line between two people or two orders (the mockup's own) */
+    --bp-thin: #9aa5a8;
+
+    display: block;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+    background: #fff;
+    color: #000;
+    font-family:
+      var(--font-sans, "Inter Tight"), "Helvetica Neue", Arial, sans-serif;
+    font-size: 12.5pt;
+    line-height: 1.38;
+  }
+  /* The resets weigh nothing (:where), so every rule below wins. */
+  :where(html[data-print="brief"] .bp-sheet *) {
+    box-sizing: border-box;
+  }
+  :where(html[data-print="brief"] .bp-sheet :is(h1, h2, h3, p, ul)) {
+    margin: 0;
+    padding: 0;
+  }
+  :where(html[data-print="brief"] .bp-sheet ul) {
+    list-style: none;
+  }
+  html[data-print="brief"] .bp-serif {
+    font-family:
+      var(--font-serif, "Instrument Serif"), "Times New Roman", serif;
+  }
+
+  /* ---- The top block: masthead, goals, numbers — never split ---- */
+  html[data-print="brief"] .bp-top {
+    break-inside: avoid;
+  }
+  html[data-print="brief"] .bp-masthead {
+    text-align: center;
+  }
+  html[data-print="brief"] .bp-over {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 10pt;
+    font-size: 9.5pt;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    padding-bottom: 5pt;
+    border-bottom: 1pt solid var(--bp-rule);
+    color: var(--bp-day);
+  }
+  html[data-print="brief"] .bp-masthead h1 {
+    font-weight: 400;
+    font-size: 44pt;
+    line-height: 1;
+    letter-spacing: -0.01em;
+    padding: 5pt 0 4pt;
+  }
+  html[data-print="brief"] .bp-date {
+    font-size: 15pt;
+    font-weight: 700;
+    color: #fff;
+    background: var(--bp-day);
+    padding: 6pt 0;
+  }
+
+  /* Goals: the day's headlines */
+  html[data-print="brief"] .bp-goals {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    margin-top: 10pt;
+    border-bottom: 1pt solid var(--bp-rule);
+  }
+  html[data-print="brief"] .bp-goal {
+    padding: 2pt 12pt 7pt;
+    border-left: 1pt solid var(--bp-goal);
+    min-width: 0;
+  }
+  html[data-print="brief"] .bp-goal:first-child {
+    border-left: 0;
+    padding-left: 0;
+  }
+  html[data-print="brief"] .bp-goal:last-child {
+    padding-right: 0;
+  }
+  html[data-print="brief"] .bp-kicker {
+    font-size: 9.5pt;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--bp-goal);
+  }
+  html[data-print="brief"] .bp-goal p {
+    font-size: 16.5pt;
+    line-height: 1.16;
+    margin-top: 3pt;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+  }
+  html[data-print="brief"] .bp-goal p.bp-none {
+    font-family: inherit;
+    font-size: 12pt;
+    font-style: italic;
+  }
+
+  /* Today in numbers */
+  html[data-print="brief"] .bp-numbers {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 7pt;
+    padding: 10pt 0;
+    border-bottom: 1pt solid var(--bp-rule);
+  }
+  html[data-print="brief"] .bp-num {
+    padding: 7pt 6pt 7pt 7pt;
+    border-top: 4pt solid var(--bp-c);
+    background: var(--bp-bg);
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  html[data-print="brief"] .bp-num b {
+    display: block;
+    font-size: 30pt;
+    font-weight: 700;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    color: var(--bp-c);
+  }
+  html[data-print="brief"] .bp-num.bp-zero b {
+    font-weight: 500;
+    color: var(--bp-quiet);
+  }
+  html[data-print="brief"] .bp-num span {
+    display: block;
+    margin-top: 3pt;
+    font-size: 11pt;
+    font-weight: 700;
+    line-height: 1.2;
+  }
+  html[data-print="brief"] .bp-num small {
+    display: block;
+    margin-top: 2pt;
+    font-size: 9.5pt;
+    line-height: 1.25;
+    letter-spacing: -0.01em;
+  }
+  html[data-print="brief"] .bp-caution {
+    margin-top: 6pt;
+    font-size: 11pt;
+    font-weight: 600;
+  }
+
+  /* Each section's colour (identity, never status) */
+  html[data-print="brief"] .bp-c-day {
+    --bp-c: var(--bp-day);
+    --bp-bg: var(--bp-day-bg);
+  }
+  html[data-print="brief"] .bp-c-new {
+    --bp-c: var(--bp-new);
+    --bp-bg: var(--bp-new-bg);
+  }
+  html[data-print="brief"] .bp-c-visits {
+    --bp-c: var(--bp-visits);
+    --bp-bg: var(--bp-visits-bg);
+  }
+  html[data-print="brief"] .bp-c-herbal {
+    --bp-c: var(--bp-herbal);
+    --bp-bg: var(--bp-herbal-bg);
+  }
+  html[data-print="brief"] .bp-c-ins {
+    --bp-c: var(--bp-ins);
+    --bp-bg: var(--bp-ins-bg);
+  }
+
+  /* ---- The stories ----
+     A section stays together on one page: if it does not fit in what is
+     left of a page, the whole section starts on the next one. Only a
+     section longer than a whole page is split — and then between two
+     people or two orders, never through one. The two columns are two real
+     halves of the list (twoHalves), not CSS columns, so the browser knows
+     the section's true height. */
+  html[data-print="brief"] .bp-stories {
+    margin-top: 10pt;
+  }
+  html[data-print="brief"] .bp-story {
+    break-inside: avoid;
+    margin-bottom: 11pt;
+  }
+  html[data-print="brief"] .bp-story h2,
+  html[data-print="brief"] .bp-story .bp-deck {
+    break-after: avoid;
+  }
+  html[data-print="brief"] .bp-story h2 {
+    font-weight: 400;
+    font-size: 23pt;
+    line-height: 1.05;
+    color: var(--bp-c);
+    padding-bottom: 3pt;
+    border-bottom: 3pt solid var(--bp-c);
+  }
+  html[data-print="brief"] .bp-emoji {
+    font-family:
+      "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+    font-size: 17pt;
+    margin-right: 5pt;
+    vertical-align: 1pt;
+  }
+  html[data-print="brief"] .bp-deck {
+    font-size: 11pt;
+    font-weight: 600;
+    margin: 4pt 0 2pt;
+  }
+  html[data-print="brief"] .bp-kept {
+    font-size: 11pt;
+    font-style: italic;
+    margin: 2pt 0;
+  }
+  html[data-print="brief"] .bp-items {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    margin-top: 2pt;
+  }
+  html[data-print="brief"] .bp-half {
+    padding-right: 14pt;
+    min-width: 0;
+  }
+  html[data-print="brief"] .bp-half + .bp-half {
+    padding: 0 0 0 14pt;
+    border-left: 1pt solid var(--bp-rule);
+  }
+  html[data-print="brief"] .bp-half + .bp-half:empty {
+    border-left: 0;
+  }
+  html[data-print="brief"] .bp-empty {
+    padding: 8pt 0;
+    font-size: 12.5pt;
+    font-style: italic;
+  }
+
+  /* A person */
+  html[data-print="brief"] .bp-item,
+  html[data-print="brief"] .bp-order {
+    break-inside: avoid;
+    padding: 7pt 0;
+    border-bottom: 0.75pt solid var(--bp-thin);
+  }
+  html[data-print="brief"] .bp-item:last-child,
+  html[data-print="brief"] .bp-order:last-child {
+    border-bottom: 0;
+  }
+  html[data-print="brief"] .bp-who {
+    display: flex;
+    align-items: baseline;
+    gap: 8pt;
+  }
+  html[data-print="brief"] .bp-time {
+    font-weight: 700;
+    font-size: 12.5pt;
+    white-space: nowrap;
+    min-width: 62pt;
+    font-variant-numeric: tabular-nums;
+  }
+  html[data-print="brief"] .bp-name {
+    font-weight: 700;
+    font-size: 14.5pt;
+    line-height: 1.15;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  html[data-print="brief"] .bp-sub {
+    margin-left: 70pt;
+    font-size: 11pt;
+    overflow-wrap: anywhere;
+  }
+  html[data-print="brief"] .bp-flag {
+    margin: 4pt 0 0 70pt;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4pt 6pt;
+  }
+  html[data-print="brief"] .bp-plain {
+    font-size: 11.5pt;
+    font-weight: 600;
+  }
+  html[data-print="brief"] .bp-say {
+    margin-left: 70pt;
+    font-size: 11.5pt;
+    overflow-wrap: anywhere;
+  }
+  html[data-print="brief"] .bp-say li::before {
+    content: "–  ";
+  }
+  html[data-print="brief"] .bp-note {
+    margin: 5pt 0 0 70pt;
+    padding: 4pt 8pt;
+    border-left: 3pt solid var(--bp-c);
+    background: var(--bp-note-bg);
+    font-size: 11.5pt;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+  }
+  html[data-print="brief"] .bp-note p + p {
+    margin-top: 4pt;
+    padding-top: 4pt;
+    border-top: 0.75pt solid var(--bp-thin);
+  }
+
+  /* A status: its words, a mark, and its colour — three ways to read it */
+  html[data-print="brief"] .bp-pill {
+    display: inline-block;
+    max-width: 100%;
+    padding: 1.5pt 8pt 1.5pt 6pt;
+    border-radius: 10pt;
+    font-size: 11.5pt;
+    font-weight: 700;
+    line-height: 1.3;
+    border: 1.25pt solid var(--bp-pc);
+    color: var(--bp-pc);
+    background: var(--bp-pb, #fff);
+  }
+  html[data-print="brief"] .bp-mark {
+    display: inline-block;
+    min-width: 13pt;
+  }
+  html[data-print="brief"] .bp-upper {
+    text-transform: uppercase;
+  }
+  html[data-print="brief"] .bp-pill.bp-warn {
+    --bp-pc: var(--bp-warn);
+    --bp-pb: var(--bp-warn-bg);
+  }
+  html[data-print="brief"] .bp-pill.bp-watch {
+    --bp-pc: var(--bp-visits);
+    --bp-pb: var(--bp-visits-bg);
+  }
+  html[data-print="brief"] .bp-pill.bp-ok {
+    --bp-pc: var(--bp-done);
+    --bp-pb: #fff;
+  }
+  html[data-print="brief"] .bp-pill.bp-today {
+    --bp-pc: var(--bp-new);
+    --bp-pb: var(--bp-new-bg);
+  }
+
+  /* Herbal orders: a box to tick with a pen */
+  html[data-print="brief"] .bp-order {
+    display: grid;
+    grid-template-columns: 17pt minmax(0, 1fr);
+    column-gap: 8pt;
+  }
+  html[data-print="brief"] .bp-box {
+    width: 14pt;
+    height: 14pt;
+    border: 1.5pt solid var(--bp-c);
+    margin-top: 3pt;
+    background: #fff;
+  }
+  html[data-print="brief"] .bp-due {
+    margin-top: 3pt;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4pt 6pt;
+    align-items: center;
+    font-size: 12pt;
+    font-weight: 700;
+  }
+  html[data-print="brief"] .bp-order .bp-note {
+    margin-left: 0;
+  }
+}
