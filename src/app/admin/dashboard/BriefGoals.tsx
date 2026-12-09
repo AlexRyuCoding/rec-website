@@ -1,0 +1,300 @@
+"use client";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Pencil } from "lucide-react";
+import type { GoalPeriod } from "@/lib/brief";
+import type { Goal } from "@/lib/brief-goals-server";
+import { leaveDashboard } from "@/lib/staff-login-redirect";
+import Banner from "../ui/Banner";
+import Button from "../ui/Button";
+import { fieldClass } from "../ui/styles";
+import BriefSection from "./BriefSection";
+import { goalChangedLine } from "./brief-look";
+
+// The Daily Brief's three goals — this month, this week, today — written
+// by staff and shared by everyone on the dashboard. They load by
+// themselves: the brief's own request failing does not touch them, and
+// theirs failing touches nothing else.
+//
+// They are read when the section first shows and again only when the
+// brief's Refresh is PRESSED (`refreshKey` changes) — not on the brief's
+// automatic refresh. A reply never replaces the words of a goal whose box
+// is open, and never closes a box: what someone is typing stays.
+
+const PERIOD_WORDS: Record<GoalPeriod, { label: string; none: string }> = {
+  month: { label: "This month", none: "No goal written for this month." },
+  week: { label: "This week", none: "No goal written for this week." },
+  day: { label: "Today", none: "No goal written for today." },
+};
+
+// The longest goal the server keeps (GOAL_MAX in src/lib/brief.ts).
+const MAX_LENGTH = 500;
+
+interface Draft {
+  text: string;
+  saving: boolean;
+  failed: boolean;
+}
+
+// A long unbroken word wraps instead of pushing the column wider.
+const WRAP = "break-words [overflow-wrap:anywhere]";
+
+function GoalEditor({
+  period,
+  draft,
+  onChange,
+  onCancel,
+  onSave,
+}: {
+  period: GoalPeriod;
+  draft: Draft;
+  onChange: (text: string) => void;
+  onCancel: () => void;
+  onSave: () => void;
+}) {
+  const boxRef = useRef<HTMLTextAreaElement>(null);
+  // Opening the box puts the cursor at the end of the words.
+  useEffect(() => {
+    const box = boxRef.current;
+    if (!box) return;
+    box.focus();
+    box.setSelectionRange(box.value.length, box.value.length);
+  }, []);
+
+  return (
+    <>
+      <textarea
+        ref={boxRef}
+        value={draft.text}
+        maxLength={MAX_LENGTH}
+        aria-label={`Goal for ${PERIOD_WORDS[period].label.toLowerCase()}`}
+        onChange={(e) => onChange(e.target.value)}
+        className={`${fieldClass} ui-fade-in min-h-[92px] w-full resize-y text-[17px] leading-snug`}
+      />
+      {draft.failed && (
+        <Banner tone="error" role="alert">
+          The goal could not be saved.
+        </Banner>
+      )}
+      <div className="flex min-h-8 flex-wrap items-center justify-between gap-2.5">
+        <span className="text-[13px] text-ui-text-3">
+          Everyone on the dashboard sees this.
+        </span>
+        <span className="flex gap-2">
+          <Button size="sm" onClick={onCancel}>
+            Cancel
+          </Button>
+          <Button
+            size="sm"
+            variant="primary"
+            onClick={onSave}
+            disabled={draft.saving}
+          >
+            Save
+          </Button>
+        </span>
+      </div>
+    </>
+  );
+}
+
+export default function BriefGoals({ refreshKey }: { refreshKey: number }) {
+  const [goals, setGoals] = useState<Goal[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  // The open boxes, by period.
+  const [drafts, setDrafts] = useState<Partial<Record<GoalPeriod, Draft>>>({});
+  // Goals just saved: their words fade up once (a new key remounts them).
+  const [savedAt, setSavedAt] = useState<Partial<Record<GoalPeriod, number>>>(
+    {}
+  );
+
+  // The moment the goals were last read or saved: "Changed today, 7:31 am"
+  // is said against it.
+  const [now, setNow] = useState(0);
+
+  // Which boxes are open, for a reply that arrives later.
+  const openRef = useRef<Set<GoalPeriod>>(new Set());
+  const requestRef = useRef(0);
+  // Signed out or locked: nothing more is asked.
+  const stoppedRef = useRef(false);
+
+  useEffect(() => {
+    openRef.current = new Set(Object.keys(drafts) as GoalPeriod[]);
+  }, [drafts]);
+
+  const load = useCallback(async () => {
+    if (stoppedRef.current) return;
+    const request = ++requestRef.current;
+    try {
+      const res = await fetch("/api/admin/brief/goals", { cache: "no-store" });
+      if (res.status === 401 || res.status === 423) {
+        stoppedRef.current = true;
+        leaveDashboard(res.status);
+        return;
+      }
+      const data = (await res.json().catch(() => ({}))) as {
+        goals?: Goal[];
+      };
+      if (request !== requestRef.current) return;
+      if (!res.ok || !Array.isArray(data.goals)) {
+        setFailed(true);
+        return;
+      }
+      const fresh = data.goals;
+      setGoals((before) =>
+        fresh.map((goal) =>
+          openRef.current.has(goal.period)
+            ? (before?.find((g) => g.period === goal.period) ?? goal)
+            : goal
+        )
+      );
+      setNow(Date.now());
+      setFailed(false);
+    } catch {
+      if (request !== requestRef.current) return;
+      setFailed(true);
+    }
+  }, []);
+
+  // On first showing, and on every pressed Refresh of the brief.
+  useEffect(() => {
+    void load();
+  }, [load, refreshKey]);
+
+  // Leaving the page: a reply that arrives afterwards is dropped.
+  useEffect(() => {
+    const requests = requestRef;
+    return () => {
+      requests.current++;
+    };
+  }, []);
+
+  const setDraft = useCallback(
+    (period: GoalPeriod, change: Partial<Draft> | null) =>
+      setDrafts((all) => {
+        const next = { ...all };
+        if (change === null) delete next[period];
+        else next[period] = { ...(all[period] as Draft), ...change };
+        return next;
+      }),
+    []
+  );
+
+  const edit = (goal: Goal) =>
+    setDrafts((all) => ({
+      ...all,
+      [goal.period]: { text: goal.text, saving: false, failed: false },
+    }));
+
+  const save = useCallback(
+    async (period: GoalPeriod) => {
+      const draft = drafts[period];
+      if (!draft || draft.saving) return;
+      setDraft(period, { saving: true, failed: false });
+      try {
+        const res = await fetch("/api/admin/brief/goals", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ period, text: draft.text }),
+        });
+        if (res.status === 401 || res.status === 423) {
+          stoppedRef.current = true;
+          leaveDashboard(res.status);
+          return;
+        }
+        const data = (await res.json().catch(() => ({}))) as { goal?: Goal };
+        if (!res.ok || !data.goal || data.goal.period !== period) {
+          throw new Error("not saved");
+        }
+        const saved = data.goal;
+        setGoals((all) =>
+          all ? all.map((g) => (g.period === period ? saved : g)) : all
+        );
+        const at = Date.now();
+        setNow(at);
+        setSavedAt((all) => ({ ...all, [period]: at }));
+        setDraft(period, null);
+      } catch {
+        // The box stays open with what was typed (unless it was cancelled
+        // meanwhile).
+        setDrafts((all) =>
+          all[period]
+            ? {
+                ...all,
+                [period]: { ...all[period], saving: false, failed: true },
+              }
+            : all
+        );
+      }
+    },
+    [drafts, setDraft]
+  );
+
+  return (
+    <BriefSection
+      section="goals"
+      summary="What we are working toward"
+      state={goals ? "ok" : failed ? "failed" : "loading"}
+      failedText="The goals could not be loaded."
+      onRetry={() => void load()}
+    >
+      {goals && (
+        <div className="grid min-[761px]:grid-cols-3">
+          {goals.map((goal) => {
+            const words = PERIOD_WORDS[goal.period];
+            const draft = drafts[goal.period];
+            return (
+              <div
+                key={goal.period}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape" && draft) {
+                    e.preventDefault();
+                    setDraft(goal.period, null);
+                  }
+                }}
+                className="flex min-w-0 flex-col gap-2 border-t border-ui-line px-[18px] pb-3.5 pt-4 first:border-t-0 min-[761px]:border-l min-[761px]:border-t-0 min-[761px]:first:border-l-0"
+              >
+                <span className="text-[13px] font-semibold uppercase tracking-[0.08em] text-ui-text-3">
+                  <b className="font-bold text-ui-st-complete">Goal</b> ·{" "}
+                  {words.label}
+                </span>
+                {draft ? (
+                  <GoalEditor
+                    period={goal.period}
+                    draft={draft}
+                    onChange={(text) => setDraft(goal.period, { text })}
+                    onCancel={() => setDraft(goal.period, null)}
+                    onSave={() => void save(goal.period)}
+                  />
+                ) : (
+                  <>
+                    <p
+                      key={savedAt[goal.period] ?? 0}
+                      className={`flex-1 whitespace-pre-line text-[19px] leading-[1.35] tracking-[-0.005em] ${WRAP} ${
+                        goal.text ? "font-medium" : "font-normal text-ui-text-3"
+                      } ${savedAt[goal.period] ? "ui-settle" : ""}`}
+                    >
+                      {goal.text || words.none}
+                    </p>
+                    <div className="flex min-h-8 items-center justify-between gap-2.5">
+                      <span className="text-[13px] text-ui-text-3">
+                        {goalChangedLine(goal, now)}
+                      </span>
+                      <Button size="sm" onClick={() => edit(goal)}>
+                        <Pencil aria-hidden className="size-4" />
+                        {goal.text ? "Edit" : "Write one"}
+                        <span className="sr-only">
+                          {" "}
+                          — the goal for {words.label.toLowerCase()}
+                        </span>
+                      </Button>
+                    </div>
+                  </>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </BriefSection>
+  );
+}
