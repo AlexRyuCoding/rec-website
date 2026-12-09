@@ -43,6 +43,18 @@ export function doctorColorClasses(color: string | null | undefined): string {
   return DOCTOR_COLOR_CLASSES[color as DoctorColor] ?? DOCTOR_COLOR_FALLBACK;
 }
 
+// How the waiting-room TV names a room's doctor: "Dr. First L." from the
+// roster name ("Alex Ryu" → "Dr. Alex R."; a "Dr." typed into the roster
+// is not doubled; a single name stays whole). Blank → null, no pill.
+export function doctorTvLabel(name: string | null | undefined): string | null {
+  const words = (name ?? "").trim().split(/\s+/).filter(Boolean);
+  if (/^dr\.?$/i.test(words[0] ?? "")) words.shift();
+  if (words.length === 0) return null;
+  const initial =
+    words.length > 1 ? ` ${words.at(-1)!.charAt(0).toUpperCase()}.` : "";
+  return `Dr. ${words[0]}${initial}`;
+}
+
 export function pickDoctorColor(usedColors: (string | null)[]): DoctorColor {
   return DOCTOR_COLORS.find((c) => !usedColors.includes(c)) ?? DOCTOR_COLORS[0];
 }

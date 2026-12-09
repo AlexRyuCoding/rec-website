@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   deriveRoomState,
   doctorColorClasses,
+  doctorTvLabel,
   formatTimerDisplay,
   pickDoctorColor,
   timerActionUpdate,
@@ -368,6 +369,25 @@ describe("doctorColorClasses", () => {
       expect(doctorColorClasses(color)).toMatch(solidPill);
       expect(doctorColorClasses(color)).not.toBe(doctorColorClasses(null));
     }
+  });
+});
+
+describe("doctorTvLabel", () => {
+  it("shows the first name and the last name's initial", () => {
+    expect(doctorTvLabel("Alex Ryu")).toBe("Dr. Alex R.");
+    expect(doctorTvLabel("  Mary  Ann   lee ")).toBe("Dr. Mary L.");
+  });
+
+  it("does not double a Dr. typed into the roster", () => {
+    expect(doctorTvLabel("Dr. Alex Ryu")).toBe("Dr. Alex R.");
+    expect(doctorTvLabel("dr Ryu")).toBe("Dr. Ryu");
+  });
+
+  it("keeps a single name whole, and gives no label for none", () => {
+    expect(doctorTvLabel("Alex")).toBe("Dr. Alex");
+    expect(doctorTvLabel(null)).toBeNull();
+    expect(doctorTvLabel("   ")).toBeNull();
+    expect(doctorTvLabel("Dr.")).toBeNull();
   });
 });
 

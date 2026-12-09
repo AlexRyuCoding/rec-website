@@ -211,7 +211,9 @@ merge on a day the clinic is closed, or after hours.
   + Reset PIN, and "Log" = that patient's audit trail), Setup (paired
   screens and kiosks, waiting-room music, Practice Better sync) and Log
   (the staff audit log). The header shows who is signed in and has Sign
-  out. No ?tab opens the Daily Brief (so do the rooms board's and the
+  out; its "Rooms board" opens in a new tab, and Setup's "Open
+  waiting-room screen" in a window of its own (one, reused), to cast or
+  drag to the TV. No ?tab opens the Daily Brief (so do the rooms board's and the
   public footer's plain links); ?tab=checkins opens Check-ins;
   ?tab=patients opens the search directly (the rooms board's "Check
   in a patient" link); ?tab=appointments opens the day's list; ?tab=setup,
@@ -246,7 +248,9 @@ merge on a day the clinic is closed, or after hours.
 - /admin/rooms — staff rooms board: per-room timers, doctor pills, the
   waiting list of checked-in patients, and room assignment (see "Patient
   room flow" below)
-- /waiting-room — the waiting-room TV ("Alex R. → Room 3"). NOT under
+- /waiting-room — the waiting-room TV ("Alex R. [Dr. Mina K.] → Room 3";
+  the pill is the room's doctor in their roster colour — see
+  doctorTvLabel in room-status.ts, tested; no doctor = no pill). NOT under
   /admin: the page shell is public and holds no patient data; its data
   API needs a paired-screen cookie or a staff session. Shown on a 42-inch
   TV across the waiting room: sizes are in vh only, and anything patients
@@ -284,8 +288,10 @@ merge on a day the clinic is closed, or after hours.
   pending (+code) | none | error; what the kiosk page should show
 - /api/display/pair — PUBLIC POST: a TV asks for a pairing code (useless
   until staff approve it; rate limited 10/hour/IP, fails closed)
-- /api/display/calls — GET who is being called to which room; paired
-  screen cookie or staff session only. The reply also carries the
+- /api/display/calls — GET who is being called to which room, with the
+  room's doctor (`doctor`: "Dr. First L." + colour, or null); paired
+  screen cookie or staff session only. A roster that cannot be read only
+  greys the pill — it never holds up a call. The reply also carries the
   background-music setting (`music`), so the TV needs only this one poll
 - /api/admin/music — GET/PATCH the waiting-room music setting (staff);
   PATCH changes only the fields sent. GET also returns staff's saved
@@ -2320,7 +2326,8 @@ Input rules (do not regress these — each fixes a way presses were lost):
 - /admin/\* routes protected by src/proxy.ts (the login page and the
   kiosk page shell are open; the kiosk shell holds no patient data)
 - Waiting-room screens authenticate with a staff-approved device cookie;
-  they can read only "First L." + room name of patients being called,
+  they can read only "First L." + room name + the room's doctor ("Dr.
+  First L.") of patients being called,
   the music setting, and a one-hour Spotify access token (which can play
   and control music on the clinic's Spotify account — nothing else)
 - The Spotify refresh token is stored encrypted and is never sent to a

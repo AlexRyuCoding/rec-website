@@ -185,7 +185,12 @@ export default function AdminDashboard() {
                 <span className="text-[13px] text-ui-text-3">{staffEmail}</span>
               )}
               <ThemeSwitch choice={themeChoice} onChange={setThemeChoice} />
-              <Link href="/admin/rooms" className={buttonClass()}>
+              <Link
+                href="/admin/rooms"
+                target="_blank"
+                rel="noopener"
+                className={buttonClass()}
+              >
                 <Timer aria-hidden className="size-4" />
                 Rooms board
               </Link>
