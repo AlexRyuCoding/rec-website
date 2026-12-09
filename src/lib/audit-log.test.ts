@@ -19,6 +19,16 @@ describe("staff actions", () => {
     expect(isStaffAction("appointments_view")).toBe(true);
   });
 
+  it("viewing the daily brief is a kind of activity of its own", () => {
+    expect(ACTION_LABELS.brief_view).toBe("Viewed the daily brief");
+    expect(isStaffAction("brief_view")).toBe(true);
+  });
+
+  it("printing the daily brief is a kind of activity of its own", () => {
+    expect(ACTION_LABELS.brief_print).toBe("Printed the daily brief");
+    expect(isStaffAction("brief_print")).toBe(true);
+  });
+
   it("recognises only known actions", () => {
     expect(isStaffAction("pin_reset")).toBe(true);
     expect(isStaffAction("something_else")).toBe(false);

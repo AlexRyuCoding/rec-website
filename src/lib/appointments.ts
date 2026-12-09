@@ -41,18 +41,20 @@ export interface InsuranceFound {
   payer: string | null;
 }
 
-const clinicDay = (ms: number) =>
+export const clinicDay = (ms: number) =>
   new Date(ms).toLocaleDateString("en-CA", { timeZone: CLINIC_TZ });
 
-const text = (value: unknown): string | null =>
+export const text = (value: unknown): string | null =>
   typeof value === "string" && value.trim() ? value.trim() : null;
 
-const asObject = (value: unknown): Record<string, unknown> | undefined =>
+export const asObject = (
+  value: unknown
+): Record<string, unknown> | undefined =>
   value && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : undefined;
 
-const fullName = (profile: Record<string, unknown> | undefined) =>
+export const fullName = (profile: Record<string, unknown> | undefined) =>
   `${text(profile?.firstName) ?? ""} ${text(profile?.lastName) ?? ""}`.trim() ||
   null;
 
@@ -285,6 +287,20 @@ export interface KnownPatient {
   pb_client_id: string | null;
 }
 
+// The name a row shows — the Appointments tab's, the brief's people and its
+// herbal orders: our patient's first and last name, else the first of
+// `others` that is there (Practice Better's name, …), else "Name not
+// available".
+export function shownName(
+  patient: KnownPatient | undefined,
+  ...others: (string | null)[]
+): string {
+  const ours = patient
+    ? `${patient.first_name ?? ""} ${patient.last_name ?? ""}`.trim()
+    : "";
+  return ours || others.find((name) => !!name) || "Name not available";
+}
+
 // The list's rows, one per appointment (a patient seen twice has two). A
 // group session has no fee of its own to show ("—"), whatever Practice
 // Better sent.
@@ -302,16 +318,13 @@ export function appointmentRows(
   return appointments.map((a) => {
     const group = a.pbClientId === null;
     const patient = group ? undefined : byPbId.get(a.pbClientId!);
-    const ours = patient
-      ? `${patient.first_name ?? ""} ${patient.last_name ?? ""}`.trim()
-      : "";
     let found: InsuranceFound | undefined;
     if (a.pbClientId !== null) found = insurance.get(a.pbClientId);
     return {
       id: a.id,
       at: a.at,
       patientId: patient?.id ?? null,
-      name: group ? "Group session" : ours || a.pbName || "Name not available",
+      name: group ? "Group session" : shownName(patient, a.pbName),
       group,
       service: a.service,
       practitioner: a.practitioner,
@@ -340,7 +353,7 @@ const YMD = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 // A calendar day as a UTC date, so arithmetic on it is arithmetic on days
 // (never "add 24 hours", which is wrong on a clock-change day).
-function utcDay(ymd: string): number | null {
+export function utcDay(ymd: string): number | null {
   const m = YMD.exec(ymd);
   if (!m) return null;
   const ms = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));

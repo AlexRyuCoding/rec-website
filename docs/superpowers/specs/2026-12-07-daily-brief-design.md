@@ -79,7 +79,8 @@ confusion. Everything about it should be obvious. Fast loading of info"
 - Changing anything in Practice Better (ticking a task, sending a form).
   The site's key stays read-only.
 - Another day than today. The brief has no ‹ › and no date field.
-- Printing or exporting.
+- Exporting. (Printing was a non-goal too until 2026-12-09: see the
+  addendum at the end.)
 - Authorisation expiry dates ("Expires 12/31/26"). The note is shown in
   full, so staff see it; the page does not interpret it.
 - The rooms board, the kiosk and the TV: none of this appears there.
@@ -219,9 +220,9 @@ Five tiles, each a large number, its name, and its breakdown:
 | --------------------------- | ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | Appointments                | today's sessions, cancelled ones left out      | first and last start time; per practitioner ("Dr. Ryu 11 · Dr. Park 7"); "2 cancelled, not counted" / "None cancelled" |
 | New patients                | section 4's rows                               | "2 still need forms" / "All forms complete" / "None today"                                                             |
-| Approved visits running out | section 5's rows                               | "1 on the last visit · 1 with one visit left" / "None today"                                                           |
+| Approved visits running out | section 5's rows                               | "1 on a last visit · 1 with one visit left" / "None today"                                                           |
 | Herbal orders open          | section 6's rows                               | "1 overdue · 1 due today" and "2 owe a balance" / "None open"                                                          |
-| Without insurance on file   | today's insurance appointments answered "none" | "See it in Appointments" (opens that tab) / "All on file"; plus "2 could not be checked" when so                       |
+| Without insurance on file   | today's insurance appointments answered "none" | "See it in Appointments" (opens that tab) / "All on file" / "None today" on a day with no insurance appointment; plus "2 could not be checked" when so                       |
 
 A zero is shown as a grey 0 with its words. A tile whose part failed
 shows "—" and "Could not be loaded". Numbers never count up.
@@ -251,30 +252,57 @@ today is an Initial Visit."
 ### 5. Approved visits running out
 
 Read from the internal notes of today's appointments (each
-appointment's own notes, as on the Appointments tab). A count is the
-word "visit", then a number, "/" or "of", and a number: `Visit 4/5`,
-`visit 12 / 12`, `Visit #3 of 6`, anywhere in the note. An appointment's
-note only ever carries that appointment's own count, never a future
-visit's (the owner, 2026-12-08), so the rule does not need to be
-stricter than that. It is refused — no count found — when a slash and
-more digits follow (`Visit 12/10/2026` is a date), or when either number
-is 0. The newest note that holds a count is the one used.
+appointment's own notes, as on the Appointments tab). A note can carry
+up to three counts, each written as a number, "/" or "of", and a number
+(the owner's real notes, 2026-12-08: `Visit 1/5`, `Visit 8/8 *MNR`,
+`Annual 2/24 | Dec Visit 1/2`, `Annual Visit 9/20`, `Unlimited Visits`):
 
-| Shown                                                       | When                                                                    |
-| ----------------------------------------------------------- | ----------------------------------------------------------------------- |
-| pill **Last approved visit · 12 of 12** (warning outline)   | the two numbers are equal                                               |
-| pill **One visit left · 4 of 5** (amber)                    | the first is one less than the second                                   |
-| pill **Over the approved count · 6 of 5** (warning outline) | the first is larger (builder's call — the owner has not seen this case) |
-| not listed                                                  | anything else, including a note with no count                           |
+| Count        | Written                                                        | Example                             |
+| ------------ | -------------------------------------------------------------- | ----------------------------------- |
+| the approval | "Visit" and the count, with no month and no "Annual" before it | `Visit 4/5`, `Visit #3 of 6`        |
+| the year     | "Annual" or "Annual Visit" and the count                       | `Annual 23/24`, `Annual Visit 9/20` |
+| the month    | a month's name or short form, "Visit", and the count           | `Dec Visit 2/2`                     |
 
-Each row: time, full name, service · practitioner, the pill, and that
-appointment's internal notes in full in a box labelled "Internal note".
-Any service, not only insurance and worker's compensation: the count is
-what decides. Order: by time.
+Staff do not all type alike, so the year's and the month's counts are
+read generously — a separator or a year may sit between the word and the
+count ("Dec: Visit 1/2", "Mar 2026 Visit 2/2", "Annual - Visit 23/24"),
+"Monthly" is a month's count, "Yearly" and "Annually" a year's. What
+matters is that such a count is never mistaken for the approval's.
 
-Empty: "Nobody today is on their last approved visit or the one before
-it." Foot line: "Read from the "Visit 4/5" count in today's internal
-notes. A note without a count is not listed."
+Anywhere in the note: an appointment's note only ever carries that
+appointment's own counts, never a future visit's (the owner,
+2026-12-08). A count is refused when a slash and more digits follow
+(`Visit 12/10/2026` is a date) or when either number is 0. "Unlimited
+Visits" holds no count. The newest note that holds any count is the one
+used; from it, the first count of each kind.
+
+The pill says which limit it is, so staff know whether to rebook for
+next month or to ask for a new approval:
+
+| Count        | Last (warning outline)             | One left (amber)                    | Over (warning outline)           |
+| ------------ | ---------------------------------- | ----------------------------------- | -------------------------------- |
+| the approval | **Last approved visit · 8 of 8**   | **One visit left · 4 of 5**         | **Over the approved count · 6 of 5** |
+| the year     | **Last visit of the year · 24 of 24** | **One visit left in the year · 23 of 24** | **Over the year's count · 25 of 24** |
+| the month    | **Last visit of the month · 2 of 2** | not flagged                       | **Over the month's count · 3 of 2** |
+
+A month's count is not flagged at one left (builder's call): with two
+visits a month, every first visit of the month would carry a pill. A row
+may carry more than one pill (approval, year, month, in that order), and
+is listed when it has at least one.
+
+Each row: time, full name, service · practitioner, the pill or pills,
+and that appointment's internal notes in full in a box labelled
+"Internal note". Any service, not only insurance and worker's
+compensation: the count is what decides. Order: by time.
+
+The summary counts each row once: "2 on a last visit · 1 with one visit
+left" — a row with any warning pill is "on a last visit", otherwise
+"with one visit left".
+
+Empty: "Nobody today is on a last approved visit or the one before it."
+Foot line: "Read from the counts in today's internal notes — "Visit
+4/5", "Annual 23/24", "Dec Visit 2/2". A note without a count is not
+listed."
 
 ### 6. Herbal orders
 
@@ -306,11 +334,16 @@ stays open across a refresh; a reload starts closed.
   whole (a thousands comma, a range) gives no tag — the note is one
   press away.
 - **Tag "Receipt signed"** (grey, check): the patient has a completed
-  "Herbal Medicine Receipt" dated on or after the order's "Date Ordered"
-  line (or, if that cannot be read, the day the task was created) — and
-  only when the patient has exactly one open order, so a receipt is
-  never credited to the wrong one. No tag means nothing either way, also
-  when the look-up failed.
+  "Herbal Medicine Receipt" signed on a LATER day than the order's "Date
+  Ordered" line (or, if that cannot be read, the day the task was
+  created) — and only when the patient has exactly one open order, every
+  open order is linked to a patient, and the whole task list was read,
+  so a receipt is never credited to the wrong order. A later day, not
+  the same day (the final review, 2026-12-08): a patient who collects
+  one order and orders a refill that day signs the FIRST order's
+  receipt. No tag means nothing either way, also when the look-up
+  failed. What cannot be told apart: an earlier order's receipt signed
+  days after the refill was ordered.
 
 Heading summary: "5 open · 1 overdue · 1 due today · 2 owe". Empty: "No
 herbal orders are open." Foot line: "Every open "Herbal Med" task in
@@ -321,14 +354,18 @@ could be read (over 300), a caution line says the list is incomplete.
 ### When something cannot be loaded
 
 - Practice Better's appointments cannot be read: New patients, Approved
-  visits and the three tiles fed by appointments each say "Practice
+  visits and the four tiles fed by appointments each say "Practice
   Better could not be reached for this part. The rest of the brief is up
   to date." with Try again. Herbal orders still show.
 - The tasks cannot be read: the same message in Herbal orders only.
 - Our patients table cannot be read: the brief answers "Database error"
   as a whole (names would be wrong everywhere).
 - A refresh that fails keeps what is on screen under a banner with the
-  time it is from, as the Appointments tab does.
+  time it is from, as the Appointments tab does. So does a refresh in
+  which only one part failed: that part stays as it was, with a line
+  saying what time it is from, as long as it is the same clinic day.
+  When neither part could be read it is a failed load, said once — not
+  once per section.
 - First load: the section headings are on the page at once with
   "Loading…" in each, so nothing jumps when the content arrives.
 
@@ -414,18 +451,22 @@ holds each pair together, as for the co-pay pattern.
 One load: 1 sign-in + 1 page of sessions + 1–3 pages of tasks, then one
 look-up per new patient (forms), per insurance patient not already
 known to have insurance, and per patient with an open herbal order
-(receipt). The look-ups share one limiter — the Appointments tab's: at
-most 4 at once, each started at least 150 ms after the one before, and
-none started after 8 s — in that order of priority. What was not
-reached is "Could not check" (forms, insurance) or no tag (receipt).
+(receipt). The look-ups of a load share one limiter — the Appointments
+tab's: at most 4 at once, each started at least 150 ms after the one
+before, and none started after 8 s — in that order of priority. (One
+limiter per load: two loads at the same moment pace separately.) What
+was not reached is "Could not check" (forms, insurance) or no tag
+(receipt).
 
 Answers that cannot go back are remembered in the server's memory for
-the clinic day, by id only: insurance on file (already so), forms
-complete, receipt signed. So a first load of the day is roughly 20–35
-requests and a few seconds; later loads are a handful. Left open all
-day at a refresh every 15 minutes, that is a few hundred requests of
-the 10,000. The memory is a saving only: after a restart the patients
-are simply asked again.
+the clinic day, by id only: insurance on file (already so) and a signed
+receipt. "Forms complete" is NOT remembered (the final review,
+2026-12-08): a form can be sent after the brief said so, and the brief
+would go on saying "complete" until midnight — so forms are asked on
+every load. A first load of the day is roughly 20–35 requests and a few
+seconds; later loads a few fewer. Left open all day at a refresh every
+15 minutes, that is still well under a tenth of the 10,000. The memory
+is a saving only: after a restart the patients are simply asked again.
 
 ### Ours
 
@@ -465,6 +506,7 @@ the dashboard is locked, `no-store`.
 
 - The brief is the tab the dashboard opens on.
 - "Over the approved count" is flagged like the last visit.
+- A month's count is flagged on its last visit, not at one left.
 - Approved-visit counts are read on any service.
 - Weeks start on Monday for "not changed this week".
 - A receipt is credited only when the patient has one open order.
@@ -489,3 +531,114 @@ limiter is lifted out of `appointments-server.ts`; the top-edge line as
 a class in `staff-theme.css` (a zero-blur shadow, so the look guard
 accepts it); test lay-out. Tests follow the Appointments tab's: every
 rule above has cases for what it reads and what it refuses.
+
+## Addendum, 2026-12-09 — a printed brief
+
+Asked for by the owner on 2026-12-09, before pull request #97 was
+merged: "add a print button to print this brief out for staff to see.
+Print in a newspaper format. Something easy to view for staff. Consider
+that older tech illiterate staff / doctors will be viewing this
+printout." It reverses the non-goal "Printing or exporting" above, for
+printing only. The approved look is
+`2026-12-08-daily-brief-print-mockup.html` beside this file (made-up
+patients); where this text and the mockup disagree about a look, the
+mockup wins.
+
+### Decided by the owner
+
+- A **Print** button on the Daily Brief.
+- The paper is laid out like the front page of a newspaper.
+- It is **in colour** ("If we need it to be black and white, we can
+  print it that way").
+- **Each section stays together on one page.**
+
+### What the paper is
+
+- A masthead — the clinic's name, "For staff only", the time the figures
+  are from, "The Daily Brief", and the date on a band — then the three
+  goals as the headlines, the five numbers in tinted boxes, and the
+  three sections: New patients today, Approved visits running out,
+  Herbal orders.
+- For readers who are not at home on a screen: large type (names about
+  14.5 pt, text about 12 pt, nothing under 9 pt), plain words, and every
+  status spelled out with a mark as well as a colour ("⚠ FORMS MISSING",
+  "✓ Forms complete"), so a black-and-white print loses nothing but the
+  colour. The colours are the screen's own section colours in their
+  LIGHT values, whatever theme the dashboard is in: paper is white.
+- Herbal orders print with their task note OPEN (paper cannot be
+  pressed) and a box to tick with a pen.
+- It prints what is on the screen at that moment — the same people, the
+  same words (`brief-look.ts`), a part kept from an earlier load with
+  the time it is from, a part that could not be loaded saying so, goals
+  that could not be loaded saying so (the final review, 2026-12-09:
+  first they were simply left off). The goals are the saved ones, never
+  a half-typed edit; Print waits until both the brief and the goals have
+  answered. No request is made to Practice Better for a print.
+- US Letter, portrait. A full day is about two pages; a longer day runs
+  on by itself.
+
+### Sections stay together
+
+The top block (masthead, goals, numbers) and each section are never
+split across pages: a section that does not fit in what is left of a
+page starts on the next one, leaving white space behind it. Inside a
+section the people or orders are in two columns, split into two halves
+by the page itself (not by CSS columns: the browser then knows the
+section's true height) — the split that makes the taller half as short
+as it can be. A section's heading is part of its first block, so the two
+cannot be parted. Only a section longer than a whole page is split — and
+then into consecutive blocks that each fit a page, each with its own two
+halves, so the reading order runs straight on; a later block is headed
+"Herbal orders, continued · Mon, Dec 7". No person and no order is ever
+cut in two. How much fits a page is an estimate of printed height
+(tested rules in `brief-look.ts`), set by looking at printed pages: the
+clinic's ordinary seven or eight herbal orders are one block.
+
+### Privacy
+
+- The paper names patients and carries notes and balances, outside the
+  dashboard's lock. Every page says so: "This page names patients. Keep
+  it at the front desk and shred it at the end of the day." (builder's
+  wording; the owner saw it in the mockup). Every page's foot also names
+  the day — "Daily Brief · Mon, Dec 7 · Page 2 of 3" — so a loose page
+  can be dated (added by the final review, 2026-12-09; not in the
+  mockup).
+- A print is written to the staff audit log every time, like an export:
+  action `brief_print`, "Printed the daily brief", detail = the day,
+  patients = those named on the page. It is written when the browser is
+  about to print — from the Print button or the browser's own Print
+  command alike; so opening the print window and cancelling it still
+  writes a row (the safe direction). It fails open: the paper is printed
+  whether or not the row could be written.
+- Migration `0025` adds the action to the table's check. It goes in as
+  its own pull request, merged and applied (`rac-migrate`) BEFORE #97.
+- Nothing is stored for a print, and no file is made: the browser prints
+  the open page.
+
+### Approaches
+
+**A. A print layout inside the page (chosen).** A print-only component
+in the brief's tab, shown by a print stylesheet while the brief is the
+tab on show; the button calls the browser's print. Nothing leaves the
+page.
+
+**B. A PDF made on the server.** Exact pages everywhere, but it puts
+names, notes and balances into a file, needs a PDF engine in the
+container, and asks Practice Better again. Rejected.
+
+**C. A separate print page.** A second address, a second load of the
+brief (and a second audit view) for the same information. Rejected.
+
+### Calls made (the builder's)
+
+- The paper says when its figures are from ("As of 7:42 am"), not when
+  the button was pressed: the first is what a reader needs.
+- Printing any OTHER dashboard tab is unchanged: the print layout, the
+  page size and the audit row apply only while the Daily Brief is the
+  tab on show.
+- The page footer with the shred line and "Page 1 of 2" is printed by
+  browsers that print page-margin text (Chrome); the masthead's "For
+  staff only" line carries the shred reminder for the others.
+- Section emoji are printed, as on the screen.
+- Not seen on a real printer or from Safari / an iPad: Chrome's print
+  output is what was checked.

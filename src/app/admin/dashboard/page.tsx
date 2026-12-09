@@ -9,6 +9,7 @@ import {
   LogOut,
   ScrollText,
   SlidersHorizontal,
+  Sunrise,
   Timer,
   Users,
 } from "lucide-react";
@@ -20,6 +21,7 @@ import { useStaffTheme } from "../ui/use-staff-theme";
 import { useThumb } from "../ui/use-thumb";
 import AppointmentsPanel from "./AppointmentsPanel";
 import AuditPanel, { LogPatient } from "./AuditPanel";
+import BriefPanel from "./BriefPanel";
 import CheckinsPanel from "./CheckinsPanel";
 import MusicPanel from "./MusicPanel";
 import PatientsPanel from "./PatientsPanel";
@@ -27,7 +29,10 @@ import { signOutOfDashboard } from "./DashboardLock";
 import ScreensPanel from "./ScreensPanel";
 import SyncPanel from "./SyncPanel";
 
-// The staff dashboard. Five tabs:
+// The staff dashboard. Six tabs:
+// - Daily Brief: the day ahead, read at the start of it — the goals, today
+//   at a glance, new patients and their forms, approved visits running
+//   out, open herbal orders (BriefPanel). The tab the dashboard opens on.
 // - Check-ins: today (or any range) — who is here, where each visit
 //   stands, how long patients waited (CheckinsPanel)
 // - Appointments: one clinic day's appointments from Practice Better —
@@ -38,12 +43,15 @@ import SyncPanel from "./SyncPanel";
 // - Log: who signed in, and what staff did with patient information
 //   (AuditPanel)
 //
-// Check-ins and Patients are what the front desk uses all day, so they
-// stay loaded: switching tabs must not lose a half-typed search.
-// Appointments, Setup and Log load the first time they are opened, and
-// then stay (Appointments stops refreshing while another tab shows).
-type Tab = "checkins" | "appointments" | "patients" | "setup" | "log";
+// Patients is mounted from the start and stays: switching tabs must not
+// lose a half-typed search. Every other tab loads the first time it is
+// opened (or asked for by the address) and then stays mounted — the Brief,
+// Check-ins and Appointments stop refreshing while another tab shows.
+// Loading one unseen would also write a "viewed" row to the audit log for
+// a list nobody looked at.
+type Tab = "brief" | "checkins" | "appointments" | "patients" | "setup" | "log";
 const TABS: [Tab, string, typeof Users][] = [
+  ["brief", "Daily Brief", Sunrise],
   ["checkins", "Check-ins", ClipboardList],
   ["appointments", "Appointments", CalendarDays],
   ["patients", "Patients", Users],
@@ -56,12 +64,14 @@ const TABS: [Tab, string, typeof Users][] = [
 // src/app/admin/staff-theme.css with the pieces in src/app/admin/ui/.
 
 // The tab the address asks for: ?tab=patients (the rooms board's "Check
-// in a patient"), ?tab=appointments, ?tab=setup, ?tab=log, or the way
-// back from connecting Spotify (?spotify=…#music), which belongs to Setup.
+// in a patient"), ?tab=checkins, ?tab=appointments, ?tab=setup, ?tab=log,
+// or the way back from connecting Spotify (?spotify=…#music), which
+// belongs to Setup. Nothing asked: the Daily Brief.
 function tabFromAddress(): Tab {
   const params = new URLSearchParams(window.location.search);
   const asked = params.get("tab");
   if (
+    asked === "checkins" ||
     asked === "appointments" ||
     asked === "patients" ||
     asked === "setup" ||
@@ -69,11 +79,13 @@ function tabFromAddress(): Tab {
   ) {
     return asked;
   }
-  return params.has("spotify") ? "setup" : "checkins";
+  return params.has("spotify") ? "setup" : "brief";
 }
 
 export default function AdminDashboard() {
-  const [tab, setTab] = useState<Tab>("checkins");
+  const [tab, setTab] = useState<Tab>("brief");
+  const [briefOpened, setBriefOpened] = useState(false);
+  const [checkinsOpened, setCheckinsOpened] = useState(false);
   const [appointmentsOpened, setAppointmentsOpened] = useState(false);
   const [setupOpened, setSetupOpened] = useState(false);
   const [logOpened, setLogOpened] = useState(false);
@@ -99,6 +111,8 @@ export default function AdminDashboard() {
     const asked = tabFromAddress();
     setTab(asked);
     if (asked === "patients") setFocusSearch(true);
+    if (asked === "brief") setBriefOpened(true);
+    if (asked === "checkins") setCheckinsOpened(true);
     if (asked === "appointments") setAppointmentsOpened(true);
     if (asked === "setup") setSetupOpened(true);
     if (asked === "log") setLogOpened(true);
@@ -116,12 +130,14 @@ export default function AdminDashboard() {
   const open = (next: Tab) => {
     setEntered(true);
     setTab(next);
+    if (next === "brief") setBriefOpened(true);
+    if (next === "checkins") setCheckinsOpened(true);
     if (next === "appointments") setAppointmentsOpened(true);
     if (next === "setup") setSetupOpened(true);
     if (next === "log") setLogOpened(true);
     // Keep the tab in the address, so a reload comes back to it.
     const params = new URLSearchParams(window.location.search);
-    if (next === "checkins") params.delete("tab");
+    if (next === "brief") params.delete("tab");
     else params.set("tab", next);
     const query = params.toString();
     window.history.replaceState(
@@ -137,17 +153,28 @@ export default function AdminDashboard() {
   // back into the sign-in cookie.
   const staffEmail = useSession().data?.user?.email ?? "";
 
-  // The five panels stay in the page, hidden or shown; each brings its own
+  // The six panels stay in the page, hidden or shown; each brings its own
   // surfaces (the page behind them is a photograph). No display class
   // here (flex, grid…): it would override the `hidden` attribute and show
   // every tab at once.
   const panel = entered ? "ui-enter" : undefined;
 
+  // data-print-flat: on the printed Daily Brief these wrappers neither pad
+  // nor stretch the sheet (brief-print.css); printing any other tab is
+  // unchanged.
   return (
-    <div className="min-h-screen text-[15px] leading-normal text-ui-text">
+    <div
+      data-print-flat=""
+      className="min-h-screen text-[15px] leading-normal text-ui-text"
+    >
       <Backdrop />
 
-      <header className="relative z-10 border-b border-ui-line bg-ui-panel shadow-lift-2">
+      {/* data-print-hide: the printed Daily Brief leaves it off the paper
+          (brief-print.css); printing any other tab is unchanged. */}
+      <header
+        data-print-hide=""
+        className="relative z-10 border-b border-ui-line bg-ui-panel shadow-lift-2"
+      >
         <div className="mx-auto max-w-[1280px] px-4 sm:px-6">
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5 pb-1.5 pt-3.5">
             <h1 className="text-xl font-semibold tracking-tight">
@@ -210,7 +237,24 @@ export default function AdminDashboard() {
         </div>
       </header>
 
-      <main className="relative z-10 mx-auto max-w-[1280px] px-4 pb-12 pt-5 sm:px-6">
+      <main
+        data-print-flat=""
+        className="relative z-10 mx-auto max-w-[1280px] px-4 pb-12 pt-5 sm:px-6"
+      >
+        <div
+          role="tabpanel"
+          id="panel-brief"
+          aria-labelledby="tab-brief"
+          hidden={tab !== "brief"}
+          className={panel}
+        >
+          {briefOpened && (
+            <BriefPanel
+              active={tab === "brief"}
+              onOpenAppointments={() => open("appointments")}
+            />
+          )}
+        </div>
         <div
           role="tabpanel"
           id="panel-checkins"
@@ -218,7 +262,7 @@ export default function AdminDashboard() {
           hidden={tab !== "checkins"}
           className={panel}
         >
-          <CheckinsPanel active={tab === "checkins"} />
+          {checkinsOpened && <CheckinsPanel active={tab === "checkins"} />}
         </div>
         <div
           role="tabpanel"
@@ -294,6 +338,7 @@ export default function AdminDashboard() {
       <Link
         href="/admin/patient-signin"
         aria-label="Patient sign-in kiosk"
+        data-print-hide=""
         className="fixed bottom-1.5 right-1.5 z-10 flex size-6 items-center justify-center rounded-full border border-ui-line bg-ui-panel text-ui-text-3 transition-colors duration-300 hover:text-ui-text"
       >
         <KeyRound aria-hidden className="size-3.5" />

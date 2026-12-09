@@ -9,6 +9,7 @@ const lib = require("./pb-brief-shape-lib.js") as {
     sessionsCheck?: unknown;
     formChecks: unknown[];
     receiptChecks: unknown[];
+    day?: unknown;
   }) => string[];
   herbalPatientIds: (taskLists: unknown[]) => string[];
   initialVisitPatientIds: (sessions: unknown[]) => string[];
@@ -16,6 +17,8 @@ const lib = require("./pb-brief-shape-lib.js") as {
   INITIAL_VISIT_PATTERN: RegExp;
   RECEIPT_FORM_PATTERN: RegExp;
   VISIT_COUNT_PATTERN: RegExp;
+  MONTH_VISIT_PATTERN: RegExp;
+  ANNUAL_COUNT_PATTERN: RegExp;
   DUE_LINE_PATTERN: RegExp;
   ORDERED_LINE_PATTERN: RegExp;
   BALANCE_LINE_PATTERN: RegExp;
@@ -76,6 +79,18 @@ const sessions = [
     internalNotesHistory: [{ notes: `Visit 12/12 ${S}` }],
   },
   { id: `${S}-s4`, service: { name: S }, clientRecord: { id: `${S}-E` } },
+  {
+    id: `${S}-s5`,
+    service: { name: `Follow Up ${S}` },
+    clientRecord: { id: `${S}-F` },
+    internalNotesHistory: [{ notes: `Annual 23/24 | Dec Visit 2/2 ${S}` }],
+  },
+  {
+    id: `${S}-s6`,
+    service: { name: `Follow Up ${S}` },
+    clientRecord: { id: `${S}-G` },
+    internalNotesHistory: [{ notes: `Annual Visit 9/20 ${S}` }],
+  },
 ];
 
 type Check = {
@@ -214,11 +229,19 @@ describe("summarizeBriefShape", () => {
 
   it("G4: visit counts in today's notes", () => {
     const text = out();
-    expect(text).toContain("sessions today: 4");
-    expect(text).toContain("  with internal notes: 3/4");
-    expect(text).toContain('  notes containing the word "visit": 3/4');
-    expect(text).toContain("  notes where the rule reads a visit count: 2/4");
-    expect(text).toContain("    last 1 | one left 1 | more left 0 | over 0");
+    expect(text).toContain("sessions that day: 6");
+    expect(text).toContain("  with internal notes: 5/6");
+    expect(text).toContain('  notes containing the word "visit": 5/6');
+    expect(text).toContain("  notes where the rule reads a visit count: 4/6");
+    expect(text).toContain(
+      "    approval: last 1 | one left 1 | more left 0 | over 0"
+    );
+    expect(text).toContain(
+      "    year: last 0 | one left 1 | more left 1 | over 0"
+    );
+    expect(text).toContain(
+      "    month: last 1 | one left 0 | more left 0 | over 0"
+    );
   });
 
   it("says on stdout that the sessions could not be read", () => {
@@ -228,23 +251,25 @@ describe("summarizeBriefShape", () => {
       sessionsCheck: { ok: false, failure: `HTTP 502 ${S}` },
     };
     const text = out(i);
-    expect(text).toContain("sessions today: failed (HTTP 502)");
+    expect(text).toContain("sessions that day: failed (HTTP 502)");
     expect(text).toContain(
       "G4 and the Initial Visit form checks could not be made"
     );
-    expect(text).not.toContain("sessions today: 0");
+    expect(text).not.toContain("sessions that day: 0");
     expect(text).not.toMatch(/SENTINEL/);
     expect(out({ ...input(), sessionsCheck: { ok: true } })).toContain(
-      "sessions today: 4"
+      "sessions that day: 6"
     );
   });
 
   it("never echoes a failure that is not an HTTP status", () => {
     const f = (failure: string) =>
       out({ ...input(), sessionsCheck: { ok: false, failure } });
-    expect(f("no response")).toContain("sessions today: failed (no response)");
+    expect(f("no response")).toContain(
+      "sessions that day: failed (no response)"
+    );
     const odd = f(`${S} secret body`);
-    expect(odd).toContain("sessions today: failed (no response)");
+    expect(odd).toContain("sessions that day: failed (no response)");
     expect(odd).not.toMatch(/SENTINEL|secret/);
     const forms = {
       ...input(),
@@ -266,6 +291,18 @@ describe("summarizeBriefShape", () => {
     expect(out({ ...input(), formChecks: [ofPatient(`${S}-B`)] })).toContain(
       "  for the patient asked: 0 of 2"
     );
+  });
+
+  it("says which day was checked, and only when it is a real YYYY-MM-DD", () => {
+    const text = out({ ...input(), day: "2026-12-07" } as Input);
+    expect(text).toContain("Day checked: 2026-12-07");
+    expect(text).toContain("G4  that day's sessions");
+    expect(text).not.toMatch(/SENTINEL/);
+    for (const bad of [`${S}`, "2026-12-07 SENTINEL", 5, null]) {
+      expect(out({ ...input(), day: bad } as Input)).not.toContain(
+        "Day checked"
+      );
+    }
   });
 
   it("survives junk", () => {

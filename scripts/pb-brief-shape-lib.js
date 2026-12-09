@@ -1,5 +1,5 @@
 // The rules behind scripts/pb-brief-shape.js: turn Practice Better's
-// replies about tasks, form requests and today's sessions into lines that
+// replies about tasks, form requests and the day's sessions into lines that
 // describe their SHAPE and nothing else.
 //
 // The replies hold patients' names, task notes, form names, amounts and
@@ -18,6 +18,10 @@ const RECEIPT_FORM_PATTERN = /^\s*herbal\s+medicine\s+receipt\b/i;
 // The first match anywhere in a note.
 const VISIT_COUNT_PATTERN =
   /\bvisits?\s*[#:]?\s*(\d{1,3})\s*(?:\/|of)\s*(\d{1,3})(?!\d|\s*\/\s*\d)/i;
+const MONTH_VISIT_PATTERN =
+  /\b(?:month(?:ly)?|jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)(?:\s+\d{4})?(?:\s*[.:–—-]\s*|\s+)visits?\s*[#:]?\s*(\d{1,3})\s*(?:\/|of)\s*(\d{1,3})(?!\d|\s*\/\s*\d)/i;
+const ANNUAL_COUNT_PATTERN =
+  /\b(?:semi-?|bi-?)?(?:annual(?:ly)?|yearly)(?:(?:\s*[.:–—-]\s*|\s+)visits?)?\s*[#:]?\s*(\d{1,3})\s*(?:\/|of)\s*(\d{1,3})(?!\d|\s*\/\s*\d)/i;
 const DUE_LINE_PATTERN =
   /^\s*due(?:\s+date)?\s*[:-]?\s*(?:[a-z]{3,9}\.?,?\s+)?(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})\s*$/i;
 const ORDERED_LINE_PATTERN =
@@ -230,7 +234,7 @@ const hasReceipt = (check) =>
 function sessionLines(sessions, sessionsCheck) {
   if (isObject(sessionsCheck) && sessionsCheck.ok !== true) {
     return [
-      `sessions today: failed (${failureWords(sessionsCheck.failure)})`,
+      `sessions that day: failed (${failureWords(sessionsCheck.failure)})`,
       "  G4 and the Initial Visit form checks could not be made",
     ];
   }
@@ -242,36 +246,63 @@ function sessionLines(sessions, sessionsCheck) {
   let withNotes = 0;
   let withWord = 0;
   let readCount = 0;
-  const kinds = { last: 0, "one left": 0, "more left": 0, over: 0 };
+  const fresh = () => ({ last: 0, "one left": 0, "more left": 0, over: 0 });
+  const kinds = { approval: fresh(), year: fresh(), month: fresh() };
+  // What one pattern reads from a text, as a count of one kind, or null.
+  const read = (pattern, t) => {
+    const m = pattern.exec(t);
+    if (!m) return null;
+    const a = Number(m[1]);
+    const b = Number(m[2]);
+    if (a === 0 || b === 0) return null;
+    return a === b
+      ? "last"
+      : a === b - 1
+        ? "one left"
+        : a > b
+          ? "over"
+          : "more left";
+  };
   for (const s of live) {
     const texts = noteTexts(s);
     if (texts.length > 0) withNotes++;
     if (texts.some((t) => /visit/i.test(t))) withWord++;
+    // The newest note that holds any count decides; it is counted once for
+    // each scope it holds. The month's and the year's matches are blanked
+    // out before the approval is read, as src/lib/brief.ts does.
     for (const t of texts) {
-      const m = VISIT_COUNT_PATTERN.exec(t);
-      if (!m) continue;
-      const a = Number(m[1]);
-      const b = Number(m[2]);
-      if (a === 0 || b === 0) continue;
+      const year = read(ANNUAL_COUNT_PATTERN, t);
+      const month = read(MONTH_VISIT_PATTERN, t);
+      let rest = t;
+      for (const pattern of [ANNUAL_COUNT_PATTERN, MONTH_VISIT_PATTERN]) {
+        for (const m of t.matchAll(
+          new RegExp(pattern.source, pattern.flags + "g")
+        )) {
+          rest =
+            rest.slice(0, m.index) +
+            "|".repeat(m[0].length) +
+            rest.slice(m.index + m[0].length);
+        }
+      }
+      const approval = read(VISIT_COUNT_PATTERN, rest);
+      if (!approval && !year && !month) continue;
       readCount++;
-      kinds[
-        a === b
-          ? "last"
-          : a === b - 1
-            ? "one left"
-            : a > b
-              ? "over"
-              : "more left"
-      ]++;
+      if (approval) kinds.approval[approval]++;
+      if (year) kinds.year[year]++;
+      if (month) kinds.month[month]++;
       break;
     }
   }
+  const line = (name, k) =>
+    `    ${name}: last ${k.last} | one left ${k["one left"]} | more left ${k["more left"]} | over ${k.over}`;
   return [
-    `sessions today: ${live.length}`,
+    `sessions that day: ${live.length}`,
     `  with internal notes: ${withNotes}/${live.length}`,
     `  notes containing the word "visit": ${withWord}/${live.length}`,
     `  notes where the rule reads a visit count: ${readCount}/${live.length}`,
-    `    last ${kinds.last} | one left ${kinds["one left"]} | more left ${kinds["more left"]} | over ${kinds.over}`,
+    line("approval", kinds.approval),
+    line("year", kinds.year),
+    line("month", kinds.month),
   ];
 }
 
@@ -281,9 +312,14 @@ function summarizeBriefShape({
   sessionsCheck,
   formChecks,
   receiptChecks,
+  day,
 }) {
   const lines = [
     "Practice Better Daily Brief shape check — counts only, no values",
+    // The day is the owner's own input, shown only in its checked form.
+    ...(typeof day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(day)
+      ? [`Day checked: ${day}`]
+      : []),
     "",
     "G1  tasks (open ones)",
   ];
@@ -299,7 +335,7 @@ function summarizeBriefShape({
     ...formLines("Herbal", receipts),
     `herbal patients with a completed receipt request: ${receipts.filter(hasReceipt).length}/${receipts.length}`,
     "",
-    "G4  today's sessions",
+    "G4  that day's sessions",
     ...sessionLines(sessions, sessionsCheck)
   );
   return lines;
@@ -313,6 +349,8 @@ module.exports = {
   INITIAL_VISIT_PATTERN,
   RECEIPT_FORM_PATTERN,
   VISIT_COUNT_PATTERN,
+  MONTH_VISIT_PATTERN,
+  ANNUAL_COUNT_PATTERN,
   DUE_LINE_PATTERN,
   ORDERED_LINE_PATTERN,
   BALANCE_LINE_PATTERN,

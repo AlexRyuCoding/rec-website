@@ -930,11 +930,22 @@ PB_CLIENT_SECRET="$(gcloud secrets versions access latest --secret=pb-client-sec
   node scripts/pb-brief-shape.js
 ```
 
-It only reads, looks at today, and takes about ten seconds. It prints
-counts and type names only, never a task, a note, a name or a date, so its
-output may be copied to Claude. Run it once before the tab is built, and
-again if the tab ever seems to be missing tasks or forms Practice Better
-does show.
+It only reads, looks at today unless you name a day, and takes about
+ten seconds. It prints counts and type names only, never a task, a note,
+a name or a date, so its output may be copied to Claude. Run it once
+before the tab is built, and again if the tab ever seems to be missing
+tasks or forms Practice Better does show.
+
+To look at a day the clinic was open, add the day, written
+year-month-day. A day the clinic was closed has no appointments to look
+at, so name an open one. Only the appointments follow the day; the tasks
+and forms are always the current ones:
+
+```sh
+PB_CLIENT_ID="$(gcloud secrets versions access latest --secret=pb-client-id)" \
+PB_CLIENT_SECRET="$(gcloud secrets versions access latest --secret=pb-client-secret)" \
+  node scripts/pb-brief-shape.js 2026-12-07
+```
 
 ## Part 5 — Clean up, after two normal clinic days
 

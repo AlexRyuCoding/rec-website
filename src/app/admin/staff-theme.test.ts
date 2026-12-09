@@ -100,6 +100,14 @@ describe("the staff theme's colours", () => {
         contrast(v["--ui-st-open"], v["--ui-panel"]),
         "not closed"
       ).toBeGreaterThanOrEqual(4.5);
+      // The Daily Brief's words in a status colour on a panel: "Due today"
+      // (called) and the word "Goal" (complete).
+      for (const st of ["called", "complete"]) {
+        expect(
+          contrast(v[`--ui-st-${st}`], v["--ui-panel"]),
+          `${st} on panel`
+        ).toBeGreaterThanOrEqual(4.5);
+      }
       // A line and an icon, not text.
       expect(
         contrast(v["--ui-tab-accent"], v["--ui-btn"]),

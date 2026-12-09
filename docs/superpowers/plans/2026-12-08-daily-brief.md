@@ -127,9 +127,30 @@ Read the output before Part 2:
 
 Record the answers (with the date) in PR B's description and in CLAUDE.md (Task 10).
 
+**The gate's answers (the owner's run, 2026-12-08, after #96 was merged):**
+
+- **G1 — yes.** All three task lists answered. The Herbal Med tasks are the team's own tasks: `reminderType: consultant`, team-shared, 7 open, one page. The untyped list is mostly tasks assigned to clients (93 of its first 100, with more pages). So `fetchOpenTaskItems` sends `type=consultant`.
+- **G2 — as designed.** 7 of 7 Herbal Med tasks carry a client record id and a text note; a readable Due line in 6, an Ordered line in 6, a Balance line in 5; none has a due date of its own in Practice Better. The patterns stay as they are: a note that does not follow the format shows "No due date" or no "Owes" tag, as designed.
+- **G3 — as designed.** `completed` is a boolean and `form.name` is text everywhere; `records=` narrows the list (N of N for all five patients); `dateCompleted` is text when completed and absent when not; at most 22 requests for a patient (under the 100 a page). 2 of 5 herbal patients have a completed receipt.
+- **G4 — as designed** (the owner's second run, for Monday 2026-12-07, after Task 2b gave the script a day): 29 sessions, internal notes on 20, the word "visit" in 18, a count read in 16 — 3 on the last visit, 2 with one left, 11 with more left, none over. Two notes hold "visit" without a count the rule reads; the owner was asked how they are worded. The three Initial Visit patients that day had every form completed.
+
 ---
 
 # Part 2 — PR B: the tab (a fresh branch `daily-brief-tab` from the updated `main`)
+
+### Task 2b: The shape check looks at any day
+
+**Files:**
+- Modify: `scripts/pb-brief-shape.js`, `scripts/pb-brief-shape-lib.js`, `scripts/pb-brief-shape-lib.test.ts`, `deploy/RUNBOOK.md`
+
+**Interfaces:**
+- Produces: `node scripts/pb-brief-shape.js [YYYY-MM-DD]` — without a day, the clinic's today (as now); with one, that day's sessions (`dayBounds(day)` from `scripts/pb-request.js`), exactly as `pb-appointments-shape.js` takes its day. A day not written `YYYY-MM-DD` stops with `The day must be written YYYY-MM-DD.` before anything is asked. The output's first lines say which day was checked (`Day checked: 2026-12-07` — the day asked for is the owner's own input, not data) and the G4 heading reads "that day's sessions". Tasks and form requests are not affected by the day.
+
+- [ ] **Step 1: Write the failing test** — `summarizeBriefShape({ …, day: "2026-12-07" })` has the line `Day checked: 2026-12-07`; the SENTINEL test still passes with a day given.
+- [ ] **Step 2: Run it.** Expected: FAIL.
+- [ ] **Step 3: Implement**; the runbook section gains the second command with a day and one sentence on why (a day the clinic was closed has no appointments to look at).
+- [ ] **Step 4: Run `npx vitest run scripts/`, `npx tsc --noEmit`, `npm run lint`.** Expected: PASS.
+- [ ] **Step 5: Commit** — `feat(brief): the shape check takes a day, for a day the clinic was open`.
 
 ### Task 3: The rules — `src/lib/brief.ts`
 
@@ -249,7 +270,7 @@ export function insuranceLookups(pbClientIds: string[], learntOn: string, fetchR
 
 ```ts
 // practice-better.ts
-// GET /consultant/reminders?completed=false&limit=100 (+ the `type` the gate chose), before_id cursor as fetchDaySessionItems, at most 3 pages. Throws when unreachable or refused.
+// GET /consultant/reminders?completed=false&type=consultant&limit=100 (gate G1: the Herbal Med tasks are the team's `consultant` tasks), before_id cursor as fetchDaySessionItems, at most 3 pages. Throws when unreachable or refused.
 export async function fetchOpenTaskItems(): Promise<{ items: unknown[]; complete: boolean }>;
 // GET /consultant/formrequests?records=<id>&limit=100, one page; complete = !hasMore. PB_TIMEOUT_MS. Throws on a non-2xx.
 export async function fetchFormRequestItems(recordId: string, token?: string): Promise<{ items: unknown[]; complete: boolean }>;
@@ -289,7 +310,7 @@ export async function loadBrief(supabase: SupabaseClient, nowMs: number, deps?: 
   - `insurance.none` / `unknown` count appointment ROWS of insurance services, as the Appointments summary does.
   - `patientIds`: every patient of ours named in any part, deduplicated.
 
-- [ ] **Step 1: Write the failing tests.** `practice-better.test.ts`: `fetchOpenTaskItems` sends `completed=false&limit=100`, pages with `before_id`, stops at 3 pages with `complete: false`, throws on 500; `fetchFormRequestItems` sends `records=<id>`, uses the token given, `complete: false` when `hasMore`. `brief-server.test.ts` (the in-memory database `src/lib/testing/fake-supabase.ts`, injected fetchers):
+- [ ] **Step 1: Write the failing tests.** `practice-better.test.ts`: `fetchOpenTaskItems` sends `completed=false&type=consultant&limit=100`, pages with `before_id`, stops at 3 pages with `complete: false`, throws on 500; `fetchFormRequestItems` sends `records=<id>`, uses the token given, `complete: false` when `hasMore`. `brief-server.test.ts` (the in-memory database `src/lib/testing/fake-supabase.ts`, injected fetchers):
   - `"a full day"` — the reply's parts match fixtures (two new patients, one visit row, three orders).
   - `"sessions down → today is null, herbal still shows"` and the reverse; `"patients unreadable → throws"`.
   - **(Review Focus 5)** `"two Initial Visits for one patient are one row"`; `"a new patient who also has a herbal order is asked about once"` — `fetchForms` called once for that id; `"two open orders for one patient: neither is signed and no receipt is asked for"`.
@@ -344,6 +365,51 @@ export async function saveGoal(supabase: SupabaseClient, period: GoalPeriod, tex
 - [ ] **Step 4: Run `npx vitest run src/lib/brief-route.test.ts src/lib/audit-log.test.ts src/lib/staff-route.test.ts src/lib/audit-route.test.ts`.** Expected: PASS.
 - [ ] **Step 5: Commit** — `feat(brief): the route — locked with the dashboard, a view in the log`.
 
+### Task 3b: Three kinds of visit count (the owner's decision of 2026-12-08, after seeing real notes)
+
+The notes carry up to three counts — the approval (`Visit 4/5`), the year (`Annual 23/24`, `Annual Visit 9/20`) and the month (`Dec Visit 2/2`) — and the pill must say which limit it is. Spec section 5 is rewritten for it; this task changes what Tasks 2, 3 and 5 built.
+
+**Files:**
+- Modify: `src/lib/brief.ts`, `src/lib/brief.test.ts`, `scripts/pb-brief-shape-lib.js`, `scripts/pb-brief-shape-lib.test.ts`, `src/lib/brief-server.ts`, `src/lib/brief-server.test.ts`, `src/lib/brief-route.test.ts` (only if a fixture depends on the old shape)
+
+**Interfaces:**
+- Produces:
+
+```ts
+// brief.ts — two more patterns, each with its copy in scripts/pb-brief-shape-lib.js (nine in all)
+MONTH_VISIT_PATTERN  = /\b(?:month(?:ly)?|jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)(?:\s+\d{4})?(?:\s*[.:–—-]\s*|\s+)visits?\s*[#:]?\s*(\d{1,3})\s*(?:\/|of)\s*(\d{1,3})(?!\d|\s*\/\s*\d)/i
+ANNUAL_COUNT_PATTERN = /\b(?:semi-?|bi-?)?(?:annual(?:ly)?|yearly)(?:(?:\s*[.:–—-]\s*|\s+)visits?)?\s*[#:]?\s*(\d{1,3})\s*(?:\/|of)\s*(\d{1,3})(?!\d|\s*\/\s*\d)/i
+// (Widened in the task's fix round, after review: a separator or a year may sit between the month and "Visit";
+// "Month" / "Monthly" are a month's count; "Annually" / "Yearly", with "semi" / "bi" in front or not, a year's.
+// Matched spans are blanked with "|", which the approval pattern cannot read across.)
+
+export type VisitScope = "approval" | "year" | "month";
+export interface VisitFlag extends VisitCount { scope: VisitScope; kind: VisitsKind }
+// One note. At most one count per scope, returned in the order approval, year, month: the first match of each.
+// The month's and the year's matches are found first and taken out of the text, and VISIT_COUNT_PATTERN reads what is left —
+// so "Dec Visit 1/2" and "Annual Visit 9/20" are never also an approval count. Either number 0 → that count is not read.
+export function visitCountsFromNote(note: string): (VisitCount & { scope: VisitScope })[];
+// Newest note first; the first note that holds ANY count decides for every scope.
+// approval and year: last / one_left / over. month: last / over only (never one_left). Order approval, year, month. [] = nothing to flag.
+export function visitsRunningOut(internalNotes: string[]): VisitFlag[];
+
+// brief-server.ts — a visit row carries its flags
+visits: (BriefPerson & { flags: VisitFlag[]; internalNotes: string[] })[];   // only sessions with at least one flag
+```
+
+  `visitCountFromNote` is removed (nothing else uses it). The script's G4 block prints, per scope, `approval: last a | one left b | more left c | over d`, and the same line for `year` and `month` — counts only.
+
+- [ ] **Step 1: Write the failing tests.** `brief.test.ts`:
+  - `visitCountsFromNote`: `"Dr. X | COPAY $0 | Exp 12/21/26 | Visit 1/5"` → `[{ scope: "approval", used: 1, approved: 5 }]`; `"Copay: $30 | Exp 11/07/26 ~ ext to 12/05/26 | Visit 8/8 *MNR"` → approval 8/8; `"NO CPS | Copay: $0 | Annual 2/24 | Dec Visit 1/2"` → `[year 2/24, month 1/2]` and NO approval count; `"CPS July 1 - June 20 | Annual Visit 9/20"` → `[year 9/20]` only; `"Unlimited Visits | Copay $15"` → `[]`; `"Visit 4/5 | Annual 23/24 | December visit 2 of 2"` → approval 4/5, year 23/24, month 2/2 in that order; `"Sept. Visit 2/2"`, `"may visit 1/2"` read as month; `"Annual 12/10/2026"`, `"Dec Visit 12/10/2026"`, `"Annual 0/24"`, `"Visit 12/10/2026"`, `"Visit 4/5/26"`, `"Visit 0/5"`, `"Visit 1234/5"`, `"revisit 4/5"`, `"Visit soon"` → `[]`; every case the old `visitCountFromNote` test read (`"COPAY $10, Visit 4/5"`, `"visit 12 / 12"`, `"Visit #3 of 6"`, `"Visits: 2/8"`, `"Follow up visit 3/6 today"`) → one approval count with the same numbers.
+  - `visitsRunningOut`: `["Visit 5/5"]` → `[{ scope: "approval", kind: "last", used: 5, approved: 5 }]`; `["Visit 4/5"]` → approval one_left; `["Visit 6/5"]` → approval over; `["Visit 3/5"]`, `[]`, `["no count"]`, `["Unlimited Visits"]` → `[]`; `["Annual 24/24"]` → year last; `["Annual 23/24"]` → year one_left; `["Annual 25/24"]` → year over; `["Dec Visit 2/2"]` → month last; `["Dec Visit 3/2"]` → month over; `["Dec Visit 1/2"]` → `[]` (a month is never "one left"); `["Annual 2/24 | Dec Visit 1/2"]` → `[]`; `["Annual 23/24 | Dec Visit 2/2"]` → `[year one_left, month last]`; `["Visit 5/5 | Annual 24/24 | Dec Visit 2/2"]` → three flags in the order approval, year, month; `["call patient", "Visit 5/5"]` → approval last; `["Annual 2/24", "Visit 5/5"]` → `[]` (the newer note holds a count, so it decides for every scope); `["Visit 1/1"]` → approval last.
+  - "The copies agree" covers nine patterns.
+  - `pb-brief-shape-lib.test.ts`: the G4 fixture gains notes `"Annual 23/24 | Dec Visit 2/2"` and `"Annual Visit 9/20"`; the three scope lines have the right counts; no SENTINEL leaks.
+  - `brief-server.test.ts`: a session with notes `["Annual 23/24 | Dec Visit 2/2"]` is one visit row with two flags; one with `["Annual 2/24 | Dec Visit 1/2"]` is not a visit row; the existing visit-row assertions move to `flags`.
+- [ ] **Step 2: Run them.** Expected: FAIL.
+- [ ] **Step 3: Implement** in brief.ts, the script lib, and brief-server.ts.
+- [ ] **Step 4: Run `npm test`, `npx tsc --noEmit`, `npm run lint`.** Expected: PASS.
+- [ ] **Step 5: Commit** — `feat(brief): three kinds of visit count — the approval, the year and the month`.
+
 ### Task 8: The look — classes and words
 
 **Files:**
@@ -351,7 +417,7 @@ export async function saveGoal(supabase: SupabaseClient, period: GoalPeriod, tex
 - Modify: `src/app/admin/staff-theme.css`
 
 **Interfaces:**
-- Consumes: `BriefReply`, `FormsAnswer`, `VisitsKind`, `HerbalOrder`, `Goal`, `Glance` (types); `PillLook`; `formatMoney`; `CLINIC_TZ`.
+- Consumes: `BriefReply`, `FormsAnswer`, `VisitFlag` (Task 3b), `HerbalOrder`, `Goal`, `Glance` (types); `PillLook`; `formatMoney`; `CLINIC_TZ`.
 - Produces (pure):
 
 ```ts
@@ -359,12 +425,13 @@ export type SectionKey = "goals" | "glance" | "newPatients" | "visits" | "herbal
 // Static class names (Tailwind must see them whole).
 export const SECTION_LOOK: Record<SectionKey, { emoji: string; title: string; tint: string; edge: string }>;
 export function formsLook(a: FormsAnswer): { look: PillLook | null; label: string };
-export function visitLook(kind: VisitsKind, used: number, approved: number): { look: PillLook; label: string };
+export function visitLook(flag: VisitFlag): { look: PillLook; label: string };
 export function dueLook(order: Pick<HerbalOrder, "due" | "dueInDays">): { main: string; sub: string; tone: "late" | "today" | "plain" };
 export function orderTags(order: HerbalOrder): { look: PillLook; label: string }[];
 export function goalChangedLine(goal: Goal, nowMs: number): string;
 export function newPatientsSummary(rows: { forms: FormsAnswer }[]): string;
-export function visitsSummary(rows: { kind: VisitsKind }[]): string;
+// A row counts once: "on a last visit" when any of its flags is last or over, otherwise "with one visit left".
+export function visitsSummary(rows: { flags: VisitFlag[] }[]): string;
 export function herbalSummary(orders: HerbalOrder[]): string;
 export function glanceTiles(reply: BriefReply): { key: SectionKey; value: string; zero: boolean; name: string; lines: string[] }[];   // five, in the spec's order
 export const REFRESH_MS = 15 * 60_000;
@@ -388,9 +455,14 @@ Pinned looks and words (existing tones only):
 | forms missing | `open` | `alert` | Forms missing |
 | none sent | `open` | `alert` | No forms sent |
 | forms unknown | — (plain, `text-ui-text-3`) | — | Forms: could not check |
-| last | `open` | `alert` | Last approved visit · 12 of 12 |
-| one_left | `waiting` | `dot` | One visit left · 4 of 5 |
-| over | `open` | `alert` | Over the approved count · 6 of 5 |
+| approval last | `open` | `alert` | Last approved visit · 12 of 12 |
+| approval one_left | `waiting` | `dot` | One visit left · 4 of 5 |
+| approval over | `open` | `alert` | Over the approved count · 6 of 5 |
+| year last | `open` | `alert` | Last visit of the year · 24 of 24 |
+| year one_left | `waiting` | `dot` | One visit left in the year · 23 of 24 |
+| year over | `open` | `alert` | Over the year's count · 25 of 24 |
+| month last | `open` | `alert` | Last visit of the month · 2 of 2 |
+| month over | `open` | `alert` | Over the month's count · 3 of 2 |
 | owes | `waiting` | `dot` | Owes $120 |
 | receipt | `finished` | `check` | Receipt signed |
 

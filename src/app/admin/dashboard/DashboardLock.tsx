@@ -209,7 +209,11 @@ function Gate({ children }: { children: ReactNode }) {
       {children}
       {phase === "warning" && (
         // Fixed, so that appearing and going moves nothing on the page.
-        <div className="pointer-events-none fixed inset-x-0 bottom-4 z-50 flex justify-center px-4">
+        // Never on the printed Daily Brief (brief-print.css).
+        <div
+          data-print-hide=""
+          className="pointer-events-none fixed inset-x-0 bottom-4 z-50 flex justify-center px-4"
+        >
           <Banner tone="caution" role="status" className="shadow-lift-2">
             The dashboard will lock in a minute. Click or press a key to keep it
             open.

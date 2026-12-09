@@ -14,6 +14,7 @@ import {
   noteText,
   parseDay,
   parsePbAppointments,
+  shownName,
   stepDay,
   type DayAppointment,
   type InsuranceFound,
@@ -682,5 +683,24 @@ describe("clinicNoon", () => {
   it("falls inside the clinic day", () => {
     expect(clinicDay(clinicNoon("2026-12-07"))).toBe("2026-12-07");
     expect(clinicDay(clinicNoon("2027-03-14"))).toBe("2027-03-14");
+  });
+});
+
+describe("shownName", () => {
+  const ours = {
+    id: "p1",
+    first_name: "Ann",
+    last_name: "Lee",
+    pb_client_id: "pb1",
+  };
+  it("is our name, else the first other name there, else Name not available", () => {
+    expect(shownName(ours, "Pb Name")).toBe("Ann Lee");
+    expect(shownName({ ...ours, last_name: null }, "Pb Name")).toBe("Ann");
+    expect(shownName(undefined, "Pb Name", "Title Name")).toBe("Pb Name");
+    expect(shownName(undefined, null, "Title Name")).toBe("Title Name");
+    expect(
+      shownName({ ...ours, first_name: null, last_name: null }, null)
+    ).toBe("Name not available");
+    expect(shownName(undefined)).toBe("Name not available");
   });
 });
