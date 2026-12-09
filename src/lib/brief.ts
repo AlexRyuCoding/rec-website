@@ -36,9 +36,9 @@ const RECEIPT_FORM_PATTERN = /^\s*herbal\s+medicine\s+receipt\b/i;
 const VISIT_COUNT_PATTERN =
   /\bvisits?\s*[#:]?\s*(\d{1,3})\s*(?:\/|of)\s*(\d{1,3})(?!\d|\s*\/\s*\d)/i;
 const MONTH_VISIT_PATTERN =
-  /\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s+visits?\s*[#:]?\s*(\d{1,3})\s*(?:\/|of)\s*(\d{1,3})(?!\d|\s*\/\s*\d)/i;
+  /\b(?:month(?:ly)?|jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)(?:\s+\d{4})?(?:\s*[.:–—-]\s*|\s+)visits?\s*[#:]?\s*(\d{1,3})\s*(?:\/|of)\s*(\d{1,3})(?!\d|\s*\/\s*\d)/i;
 const ANNUAL_COUNT_PATTERN =
-  /\bannual(?:\s+visits?)?\s*[#:]?\s*(\d{1,3})\s*(?:\/|of)\s*(\d{1,3})(?!\d|\s*\/\s*\d)/i;
+  /\b(?:semi-?|bi-?)?(?:annual(?:ly)?|yearly)(?:(?:\s*[.:–—-]\s*|\s+)visits?)?\s*[#:]?\s*(\d{1,3})\s*(?:\/|of)\s*(\d{1,3})(?!\d|\s*\/\s*\d)/i;
 const DUE_LINE_PATTERN =
   /^\s*due(?:\s+date)?\s*[:-]?\s*(?:[a-z]{3,9}\.?,?\s+)?(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})\s*$/i;
 const ORDERED_LINE_PATTERN =
@@ -69,21 +69,18 @@ export interface VisitFlag extends VisitCount {
 
 // What one pattern reads from a text: its first match, or null. A zero on
 // either side is not a count.
-function firstCount(
-  pattern: RegExp,
-  textIn: string
-): { count: VisitCount } | null {
+function firstCount(pattern: RegExp, textIn: string): VisitCount | null {
   const m = pattern.exec(textIn);
   if (!m) return null;
   const used = Number(m[1]);
   const approved = Number(m[2]);
   if (!(used > 0 && approved > 0)) return null;
-  return { count: { used, approved } };
+  return { used, approved };
 }
 
 // Every match of a pattern, as spans, so each can be blanked out.
 function spansOf(pattern: RegExp, textIn: string): [number, number][] {
-  const global = new RegExp(pattern.source, "gi");
+  const global = new RegExp(pattern.source, pattern.flags + "g");
   return [...textIn.matchAll(global)].map((m) => [
     m.index,
     m.index + m[0].length,
@@ -107,13 +104,13 @@ export function visitCountsFromNote(
     ...spansOf(ANNUAL_COUNT_PATTERN, note),
     ...spansOf(MONTH_VISIT_PATTERN, note),
   ]) {
-    rest = rest.slice(0, from) + " ".repeat(to - from) + rest.slice(to);
+    rest = rest.slice(0, from) + "|".repeat(to - from) + rest.slice(to);
   }
   const approval = firstCount(VISIT_COUNT_PATTERN, rest);
   const found: (VisitCount & { scope: VisitScope })[] = [];
-  if (approval) found.push({ scope: "approval", ...approval.count });
-  if (year) found.push({ scope: "year", ...year.count });
-  if (month) found.push({ scope: "month", ...month.count });
+  if (approval) found.push({ scope: "approval", ...approval });
+  if (year) found.push({ scope: "year", ...year });
+  if (month) found.push({ scope: "month", ...month });
   return found;
 }
 

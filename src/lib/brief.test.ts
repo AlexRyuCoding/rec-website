@@ -104,8 +104,45 @@ describe("visitCountsFromNote", () => {
     ]);
   });
 
+  it("reads the month and year in their other wordings, never as an approval", () => {
+    const month: [string, number, number][] = [
+      ["Dec: Visit 1/2", 1, 2],
+      ["December - Visit 2/2", 2, 2],
+      ["Mar 2026 Visit 2/2", 2, 2],
+      ["Monthly Visit 2/2", 2, 2],
+      ["Month Visit 1/2", 1, 2],
+    ];
+    for (const [note, used, approved] of month) {
+      expect(visitCountsFromNote(note), note).toEqual([
+        { scope: "month", used, approved },
+      ]);
+    }
+    const year: [string, number, number][] = [
+      ["Annual - Visit 23/24", 23, 24],
+      ["Annual: 3/24", 3, 24],
+      ["Annual Visits 3 of 24", 3, 24],
+      ["Yearly Visit 23/24", 23, 24],
+      ["semiannual visit 1/2", 1, 2],
+      ["biannual 2/4", 2, 4],
+    ];
+    for (const [note, used, approved] of year) {
+      expect(visitCountsFromNote(note), note).toEqual([
+        { scope: "year", used, approved },
+      ]);
+    }
+    expect(visitCountsFromNote("Mayo visit 1/2")).toEqual([
+      { scope: "approval", used: 1, approved: 2 },
+    ]);
+    expect(visitCountsFromNote("Visit Dec Visit 1/2 5/5")).toEqual([
+      { scope: "month", used: 1, approved: 2 },
+    ]);
+  });
+
   it("refuses what is not a count", () => {
     for (const note of [
+      "Dec 12/21/26",
+      "Exp 12/21/26",
+      "Annual 2/24/26",
       "Unlimited Visits | Copay $15",
       "Annual 12/10/2026",
       "Dec Visit 12/10/2026",
@@ -193,7 +230,20 @@ describe("visitsRunningOut", () => {
     ).toEqual(["approval", "year", "month"]);
   });
 
+  it("reads the other wordings", () => {
+    expect(visitsRunningOut(["Dec: Visit 1/2"])).toEqual([]);
+    expect(visitsRunningOut(["Monthly Visit 2/2"])[0]).toMatchObject({
+      scope: "month",
+      kind: "last",
+    });
+    expect(visitsRunningOut(["Yearly Visit 23/24"])[0]).toMatchObject({
+      scope: "year",
+      kind: "one_left",
+    });
+  });
+
   it("lets the newest note with any count decide", () => {
+    expect(visitsRunningOut(["Visit 2/5", "Visit 5/5"])).toEqual([]);
     expect(visitsRunningOut(["call patient", "Visit 5/5"])[0].kind).toBe(
       "last"
     );

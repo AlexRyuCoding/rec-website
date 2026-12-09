@@ -19,9 +19,9 @@ const RECEIPT_FORM_PATTERN = /^\s*herbal\s+medicine\s+receipt\b/i;
 const VISIT_COUNT_PATTERN =
   /\bvisits?\s*[#:]?\s*(\d{1,3})\s*(?:\/|of)\s*(\d{1,3})(?!\d|\s*\/\s*\d)/i;
 const MONTH_VISIT_PATTERN =
-  /\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s+visits?\s*[#:]?\s*(\d{1,3})\s*(?:\/|of)\s*(\d{1,3})(?!\d|\s*\/\s*\d)/i;
+  /\b(?:month(?:ly)?|jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)(?:\s+\d{4})?(?:\s*[.:–—-]\s*|\s+)visits?\s*[#:]?\s*(\d{1,3})\s*(?:\/|of)\s*(\d{1,3})(?!\d|\s*\/\s*\d)/i;
 const ANNUAL_COUNT_PATTERN =
-  /\bannual(?:\s+visits?)?\s*[#:]?\s*(\d{1,3})\s*(?:\/|of)\s*(\d{1,3})(?!\d|\s*\/\s*\d)/i;
+  /\b(?:semi-?|bi-?)?(?:annual(?:ly)?|yearly)(?:(?:\s*[.:–—-]\s*|\s+)visits?)?\s*[#:]?\s*(\d{1,3})\s*(?:\/|of)\s*(\d{1,3})(?!\d|\s*\/\s*\d)/i;
 const DUE_LINE_PATTERN =
   /^\s*due(?:\s+date)?\s*[:-]?\s*(?:[a-z]{3,9}\.?,?\s+)?(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})\s*$/i;
 const ORDERED_LINE_PATTERN =
@@ -275,10 +275,12 @@ function sessionLines(sessions, sessionsCheck) {
       const month = read(MONTH_VISIT_PATTERN, t);
       let rest = t;
       for (const pattern of [ANNUAL_COUNT_PATTERN, MONTH_VISIT_PATTERN]) {
-        for (const m of t.matchAll(new RegExp(pattern.source, "gi"))) {
+        for (const m of t.matchAll(
+          new RegExp(pattern.source, pattern.flags + "g")
+        )) {
           rest =
             rest.slice(0, m.index) +
-            " ".repeat(m[0].length) +
+            "|".repeat(m[0].length) +
             rest.slice(m.index + m[0].length);
         }
       }
