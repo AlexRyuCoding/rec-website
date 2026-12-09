@@ -262,6 +262,12 @@ up to three counts, each written as a number, "/" or "of", and a number
 | the year     | "Annual" or "Annual Visit" and the count                       | `Annual 23/24`, `Annual Visit 9/20` |
 | the month    | a month's name or short form, "Visit", and the count           | `Dec Visit 2/2`                     |
 
+Staff do not all type alike, so the year's and the month's counts are
+read generously — a separator or a year may sit between the word and the
+count ("Dec: Visit 1/2", "Mar 2026 Visit 2/2", "Annual - Visit 23/24"),
+"Monthly" is a month's count, "Yearly" and "Annually" a year's. What
+matters is that such a count is never mistaken for the approval's.
+
 Anywhere in the note: an appointment's note only ever carries that
 appointment's own counts, never a future visit's (the owner,
 2026-12-08). A count is refused when a slash and more digits follow

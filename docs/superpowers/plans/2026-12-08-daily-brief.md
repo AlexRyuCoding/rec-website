@@ -377,8 +377,11 @@ The notes carry up to three counts — the approval (`Visit 4/5`), the year (`An
 
 ```ts
 // brief.ts — two more patterns, each with its copy in scripts/pb-brief-shape-lib.js (nine in all)
-MONTH_VISIT_PATTERN  = /\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s+visits?\s*[#:]?\s*(\d{1,3})\s*(?:\/|of)\s*(\d{1,3})(?!\d|\s*\/\s*\d)/i
-ANNUAL_COUNT_PATTERN = /\bannual(?:\s+visits?)?\s*[#:]?\s*(\d{1,3})\s*(?:\/|of)\s*(\d{1,3})(?!\d|\s*\/\s*\d)/i
+MONTH_VISIT_PATTERN  = /\b(?:month(?:ly)?|jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)(?:\s+\d{4})?(?:\s*[.:–—-]\s*|\s+)visits?\s*[#:]?\s*(\d{1,3})\s*(?:\/|of)\s*(\d{1,3})(?!\d|\s*\/\s*\d)/i
+ANNUAL_COUNT_PATTERN = /\b(?:semi-?|bi-?)?(?:annual(?:ly)?|yearly)(?:(?:\s*[.:–—-]\s*|\s+)visits?)?\s*[#:]?\s*(\d{1,3})\s*(?:\/|of)\s*(\d{1,3})(?!\d|\s*\/\s*\d)/i
+// (Widened in the task's fix round, after review: a separator or a year may sit between the month and "Visit";
+// "Month" / "Monthly" are a month's count; "Annually" / "Yearly", with "semi" / "bi" in front or not, a year's.
+// Matched spans are blanked with "|", which the approval pattern cannot read across.)
 
 export type VisitScope = "approval" | "year" | "month";
 export interface VisitFlag extends VisitCount { scope: VisitScope; kind: VisitsKind }
