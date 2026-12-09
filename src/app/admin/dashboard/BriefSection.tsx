@@ -2,7 +2,7 @@ import { useId, type ReactNode } from "react";
 import { TriangleAlert } from "lucide-react";
 import Button from "../ui/Button";
 import Panel from "../ui/Panel";
-import { SECTION_LOOK, type SectionKey } from "./brief-look";
+import { clinicTime, SECTION_LOOK, type SectionKey } from "./brief-look";
 
 // The frame every section of the Daily Brief shares (the mockup:
 // docs/superpowers/specs/2026-12-07-daily-brief-mockup.html): a panel with
@@ -52,6 +52,7 @@ export default function BriefSection({
   onRetry,
   retrying = false,
   failedText = PART_FAILED,
+  keptFrom = null,
   children,
 }: {
   section: SectionKey;
@@ -66,6 +67,9 @@ export default function BriefSection({
   retrying?: boolean;
   // The goals' own words when they cannot be read.
   failedText?: string;
+  // The ISO time this part was really read, when the latest refresh could
+  // not read it and the earlier list is kept (mergeBrief); null = fresh.
+  keptFrom?: string | null;
   children?: ReactNode;
 }) {
   const look = SECTION_LOOK[section];
@@ -114,6 +118,26 @@ export default function BriefSection({
         // The first content after "Loading…" fades up; a refresh keeps this
         // box and so animates nothing.
         <div className="ui-settle">
+          {keptFrom !== null && (
+            <div
+              role="status"
+              className="flex flex-wrap items-center gap-3 border-b border-ui-line px-[18px] py-3 text-ui-caution"
+            >
+              <span>
+                <TriangleAlert
+                  aria-hidden
+                  className="mr-1.5 inline size-4 align-[-2px]"
+                />
+                Practice Better could not be reached for this part. This list
+                is from {clinicTime(Date.parse(keptFrom))}.
+              </span>
+              {onRetry && (
+                <Button size="sm" onClick={onRetry} disabled={retrying}>
+                  Try again
+                </Button>
+              )}
+            </div>
+          )}
           {empty !== undefined ? (
             <p className="px-[18px] py-[22px] text-ui-text-2">{empty}</p>
           ) : (

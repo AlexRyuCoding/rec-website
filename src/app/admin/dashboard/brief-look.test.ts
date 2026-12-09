@@ -11,11 +11,13 @@ import {
   glanceTiles,
   goalChangedLine,
   herbalSummary,
+  mergeBrief,
   newPatientsSummary,
   orderTags,
   visitLook,
   visitsSummary,
   type SectionKey,
+  type ShownBrief,
 } from "./brief-look";
 
 const flag = (
@@ -542,6 +544,125 @@ describe("glanceTiles", () => {
   it("keys are section keys", () => {
     const keys: SectionKey[] = glanceTiles(reply()).map((x) => x.key);
     expect(keys).toHaveLength(5);
+  });
+});
+
+describe("mergeBrief", () => {
+  const at = (time: string, day = "2026-12-08") => `${day}T${time}:00Z`;
+  const fresh = (
+    fetchedAt: string,
+    parts: { today?: boolean; herbal?: boolean } = {},
+    day = "2026-12-08"
+  ): BriefReply => {
+    const r = reply({ cancelled: Date.parse(fetchedAt) % 97 }, {
+      orders: [order({ id: fetchedAt })],
+      complete: true,
+    });
+    return {
+      ...r,
+      day,
+      fetchedAt,
+      today: parts.today === false ? null : r.today,
+      herbal: parts.herbal === false ? null : r.herbal,
+    };
+  };
+  const both = { today: false, herbal: false };
+
+  it("a first load with neither part is a failed load", () => {
+    expect(mergeBrief(null, fresh(at("15:00"), both))).toBe("failed");
+  });
+
+  it("a refresh with neither part is a failed load", () => {
+    const shown = mergeBrief(null, fresh(at("15:00")));
+    expect(shown).not.toBe("failed");
+    expect(mergeBrief(shown as ShownBrief, fresh(at("15:15"), both))).toBe(
+      "failed"
+    );
+  });
+
+  it("a first load with one part shows that part only", () => {
+    const shown = mergeBrief(null, fresh(at("15:00"), { today: false }));
+    expect(shown).toMatchObject({ todayFrom: null, herbalFrom: null });
+    expect((shown as ShownBrief).reply.today).toBeNull();
+  });
+
+  it("both parts fresh: nothing is kept", () => {
+    const first = mergeBrief(null, fresh(at("15:00"))) as ShownBrief;
+    const next = fresh(at("15:15"));
+    expect(mergeBrief(first, next)).toEqual({
+      reply: next,
+      todayFrom: null,
+      herbalFrom: null,
+    });
+  });
+
+  it("today down on a refresh of the same day: the earlier today is kept, with its time", () => {
+    const first = fresh(at("15:00"));
+    const shown = mergeBrief(null, first) as ShownBrief;
+    const next = fresh(at("15:15"), { today: false });
+    const merged = mergeBrief(shown, next) as ShownBrief;
+    expect(merged.reply.today).toEqual(first.today);
+    expect(merged.reply.herbal).toEqual(next.herbal);
+    expect(merged.reply.fetchedAt).toBe(at("15:15"));
+    expect(merged.todayFrom).toBe(at("15:00"));
+    expect(merged.herbalFrom).toBeNull();
+  });
+
+  it("kept twice in a row keeps the ORIGINAL time", () => {
+    const first = fresh(at("15:00"));
+    let shown = mergeBrief(null, first) as ShownBrief;
+    shown = mergeBrief(shown, fresh(at("15:15"), { today: false })) as ShownBrief;
+    shown = mergeBrief(shown, fresh(at("15:30"), { today: false })) as ShownBrief;
+    expect(shown.reply.today).toEqual(first.today);
+    expect(shown.todayFrom).toBe(at("15:00"));
+  });
+
+  it("the part coming back is fresh again", () => {
+    let shown = mergeBrief(null, fresh(at("15:00"))) as ShownBrief;
+    shown = mergeBrief(shown, fresh(at("15:15"), { today: false })) as ShownBrief;
+    const back = fresh(at("15:30"));
+    shown = mergeBrief(shown, back) as ShownBrief;
+    expect(shown.reply.today).toEqual(back.today);
+    expect(shown.todayFrom).toBeNull();
+  });
+
+  it("a new day keeps nothing", () => {
+    const shown = mergeBrief(null, fresh(at("15:00"))) as ShownBrief;
+    const merged = mergeBrief(
+      shown,
+      fresh(at("15:00", "2026-12-09"), { today: false }, "2026-12-09")
+    ) as ShownBrief;
+    expect(merged.reply.today).toBeNull();
+    expect(merged.todayFrom).toBeNull();
+    const merged2 = mergeBrief(
+      shown,
+      fresh(at("15:00", "2026-12-09"), { herbal: false }, "2026-12-09")
+    ) as ShownBrief;
+    expect(merged2.reply.herbal).toBeNull();
+    expect(merged2.herbalFrom).toBeNull();
+  });
+
+  it("herbal down on a refresh of the same day: kept, with its time, twice, and back", () => {
+    const first = fresh(at("15:00"));
+    let shown = mergeBrief(null, first) as ShownBrief;
+    const next = fresh(at("15:15"), { herbal: false });
+    shown = mergeBrief(shown, next) as ShownBrief;
+    expect(shown.reply.herbal).toEqual(first.herbal);
+    expect(shown.reply.today).toEqual(next.today);
+    expect(shown.herbalFrom).toBe(at("15:00"));
+    expect(shown.todayFrom).toBeNull();
+    shown = mergeBrief(shown, fresh(at("15:30"), { herbal: false })) as ShownBrief;
+    expect(shown.herbalFrom).toBe(at("15:00"));
+    shown = mergeBrief(shown, fresh(at("15:45"))) as ShownBrief;
+    expect(shown.herbalFrom).toBeNull();
+    expect(shown.reply.herbal!.orders[0].id).toBe(at("15:45"));
+  });
+
+  it("a part that is down with nothing to keep stays down", () => {
+    let shown = mergeBrief(null, fresh(at("15:00"), { today: false })) as ShownBrief;
+    shown = mergeBrief(shown, fresh(at("15:15"), { today: false })) as ShownBrief;
+    expect(shown.reply.today).toBeNull();
+    expect(shown.todayFrom).toBeNull();
   });
 });
 

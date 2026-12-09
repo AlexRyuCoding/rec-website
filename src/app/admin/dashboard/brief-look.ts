@@ -166,7 +166,7 @@ function clinicDayOf(ms: number): string {
 }
 
 // "8:30 am" in clinic time (a plain space, whatever the ICU version uses).
-function clinicTime(ms: number): string {
+export function clinicTime(ms: number): string {
   return new Date(ms)
     .toLocaleTimeString("en-US", {
       timeZone: CLINIC_TZ,
@@ -254,6 +254,40 @@ export function herbalSummary(orders: HerbalOrder[]): string {
   if (today > 0) parts.push(`${today} due today`);
   if (owe > 0) parts.push(`${owe} owe`);
   return parts.join(" · ");
+}
+
+// What is on screen: the latest reply, with any part kept from an earlier
+// load of the SAME clinic day. `todayFrom` / `herbalFrom`: the ISO time a
+// kept part was really fetched; null = that part is from `reply.fetchedAt`.
+export interface ShownBrief {
+  reply: BriefReply;
+  todayFrom: string | null;
+  herbalFrom: string | null;
+}
+
+// A refresh with one part down must not wipe that part off the screen: it
+// is kept from what was shown, if that was the same clinic day, and says
+// how old it is. A part present in `fresh` always wins. Nothing is carried
+// across a change of day. "failed" = the fresh reply has neither part: the
+// page treats it as a failed load.
+export function mergeBrief(
+  shown: ShownBrief | null,
+  fresh: BriefReply
+): ShownBrief | "failed" {
+  if (fresh.today === null && fresh.herbal === null) return "failed";
+  const earlier = shown !== null && shown.reply.day === fresh.day ? shown : null;
+  let { today, herbal } = fresh;
+  let todayFrom: string | null = null;
+  let herbalFrom: string | null = null;
+  if (today === null && earlier?.reply.today) {
+    today = earlier.reply.today;
+    todayFrom = earlier.todayFrom ?? earlier.reply.fetchedAt;
+  }
+  if (herbal === null && earlier?.reply.herbal) {
+    herbal = earlier.reply.herbal;
+    herbalFrom = earlier.herbalFrom ?? earlier.reply.fetchedAt;
+  }
+  return { reply: { ...fresh, today, herbal }, todayFrom, herbalFrom };
 }
 
 // `link`: set on the insurance tile when some appointments have no

@@ -100,6 +100,7 @@ export default function BriefHerbal({
   loading,
   onRetry,
   retrying,
+  keptFrom,
 }: {
   // null = the tasks could not be read.
   herbal: BriefReply["herbal"];
@@ -108,6 +109,8 @@ export default function BriefHerbal({
   onRetry: () => void;
   // A load is on its way: Try again waits for it.
   retrying: boolean;
+  // When the list is kept from an earlier load: the time it was read.
+  keptFrom: string | null;
 }) {
   const [openIds, setOpenIds] = useState<Set<string>>(() => new Set());
   const orders = herbal?.orders ?? [];
@@ -141,6 +144,7 @@ export default function BriefHerbal({
       foot="Every open “Herbal Med” task in Practice Better, soonest due first. Tick the task there when the order is done and it leaves this list."
       onRetry={onRetry}
       retrying={retrying}
+      keptFrom={keptFrom}
     >
       {herbal && !herbal.complete && (
         <Banner tone="caution" className="mx-[18px] mt-3">

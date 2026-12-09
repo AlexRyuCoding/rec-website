@@ -21,11 +21,13 @@ import BriefSection, { SectionChip } from "./BriefSection";
 import {
   formsLook,
   glanceTiles,
+  mergeBrief,
   newPatientsSummary,
   REFRESH_MS,
   REFRESH_REST_MS,
   visitLook,
   visitsSummary,
+  type ShownBrief,
 } from "./brief-look";
 
 // Dashboard → Daily Brief: what the day holds, read at the start of it,
@@ -45,6 +47,23 @@ import {
 // is refreshed when it is REFRESH_MS old, not on a fixed beat, so a tab
 // that comes back after an hour refreshes at once).
 const CHECK_MS = 15_000;
+
+// What a failed load says: on its own when there is no brief yet
+// (`message`), and before "This brief is from 7:42 am." over a brief that
+// stays on the page (`updated`).
+interface Failure {
+  message: string;
+  updated: string;
+}
+const NOT_LOADED: Failure = {
+  message: "The brief could not be loaded.",
+  updated: "The brief could not be updated.",
+};
+// The reply came, but neither part of it could be read.
+const PB_DOWN: Failure = {
+  message: "Practice Better could not be reached.",
+  updated: "Practice Better could not be reached.",
+};
 
 // Times and days are the clinic's, whatever the computer's clock says.
 const clock = (iso: string) =>
@@ -244,10 +263,13 @@ export default function BriefPanel({
   active: boolean;
   onOpenAppointments: () => void;
 }) {
-  const [reply, setReply] = useState<BriefReply | null>(null);
+  // What is on the page: the latest reply, with a part kept from an earlier
+  // load of the same day when the latest could not read it (mergeBrief).
+  const [shown, setShown] = useState<ShownBrief | null>(null);
+  const shownRef = useRef<ShownBrief | null>(null);
   const [loading, setLoading] = useState(true);
   // What went wrong with the last load (null = nothing).
-  const [failure, setFailure] = useState<string | null>(null);
+  const [failure, setFailure] = useState<Failure | null>(null);
   // Refresh rests after every load (Practice Better's daily allowance).
   const [resting, setResting] = useState(false);
   // Bumped by a pressed Refresh: the goals are read again too.
@@ -281,14 +303,22 @@ export default function BriefPanel({
       >;
       if (request !== requestRef.current) return;
       if (!res.ok || typeof data.day !== "string" || !("today" in data)) {
-        setFailure(data.error ?? "The brief could not be loaded.");
+        setFailure(
+          data.error ? { ...NOT_LOADED, message: data.error } : NOT_LOADED
+        );
         return;
       }
-      setReply(data as BriefReply);
+      const merged = mergeBrief(shownRef.current, data as BriefReply);
+      if (merged === "failed") {
+        setFailure(PB_DOWN);
+        return;
+      }
+      shownRef.current = merged;
+      setShown(merged);
       setFailure(null);
     } catch {
       if (request !== requestRef.current) return;
-      setFailure("The brief could not be loaded.");
+      setFailure(NOT_LOADED);
     } finally {
       if (request === requestRef.current) {
         lastLoadRef.current = Date.now();
@@ -341,6 +371,7 @@ export default function BriefPanel({
     setGoalsKey((key) => key + 1);
   };
 
+  const reply = shown?.reply ?? null;
   const today = reply?.today;
   // Before the first reply every section shows its heading with
   // "Loading…"; after a failed first load (no brief at all) only the
@@ -378,14 +409,13 @@ export default function BriefPanel({
 
       {failure && reply && (
         <Banner tone="error" role="alert">
-          The brief could not be updated. This brief is from{" "}
-          {clock(reply.fetchedAt)}.
+          {failure.updated} This brief is from {clock(reply.fetchedAt)}.
         </Banner>
       )}
       {failure && !reply && !loading && (
         <div className="flex flex-wrap items-center gap-3">
           <Banner tone="error" role="alert">
-            {failure}
+            {failure.message}
           </Banner>
           <Button onClick={() => void load()}>Try again</Button>
         </div>
@@ -417,6 +447,7 @@ export default function BriefPanel({
                 foot="Anyone whose appointment today is an Initial Visit."
                 onRetry={() => void load()}
                 retrying={loading}
+                keptFrom={shown?.todayFrom ?? null}
               >
                 <div>
                   {newPatients.map((row) => (
@@ -437,6 +468,7 @@ export default function BriefPanel({
                 foot="Read from the counts in today’s internal notes — “Visit 4/5”, “Annual 23/24”, “Dec Visit 2/2”. A note without a count is not listed."
                 onRetry={() => void load()}
                 retrying={loading}
+                keptFrom={shown?.todayFrom ?? null}
               >
                 <div>
                   {visits.map((row) => (
@@ -451,6 +483,7 @@ export default function BriefPanel({
               loading={!reply}
               onRetry={() => void load()}
               retrying={loading}
+              keptFrom={shown?.herbalFrom ?? null}
             />
           </div>
         </>
