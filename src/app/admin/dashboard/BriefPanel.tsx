@@ -8,7 +8,6 @@ import {
 } from "react";
 import { RefreshCw } from "lucide-react";
 import type { BriefPerson, BriefReply } from "@/lib/brief-server";
-import { CLINIC_TZ } from "@/lib/clinic-time";
 import { leaveDashboard } from "@/lib/staff-login-redirect";
 import Banner from "../ui/Banner";
 import Button from "../ui/Button";
@@ -17,8 +16,9 @@ import { Pill } from "../ui/StatusPill";
 import { linkClass } from "../ui/styles";
 import BriefGoals from "./BriefGoals";
 import BriefHerbal from "./BriefHerbal";
-import BriefSection, { SectionChip } from "./BriefSection";
+import BriefSection, { NoteBox, SectionChip, WRAP } from "./BriefSection";
 import {
+  clinicTime,
   formsLook,
   glanceTiles,
   mergeBrief,
@@ -66,15 +66,7 @@ const PB_DOWN: Failure = {
 };
 
 // Times and days are the clinic's, whatever the computer's clock says.
-const clock = (iso: string) =>
-  new Date(iso)
-    .toLocaleTimeString("en-US", {
-      hour: "numeric",
-      minute: "2-digit",
-      timeZone: CLINIC_TZ,
-    })
-    .replace(/\s/g, " ")
-    .toLowerCase();
+const clock = (iso: string) => clinicTime(Date.parse(iso));
 
 // A YYYY-MM-DD clinic day as "Monday, December 7" — read as that calendar
 // day, so it cannot slip a day in another timezone.
@@ -87,10 +79,6 @@ const dayTitle = (day: string) => {
     day: "numeric",
   });
 };
-
-// A note is read whole, and a long unbroken string wraps instead of
-// pushing the page sideways.
-const WRAP = "break-words [overflow-wrap:anywhere]";
 
 // One person of New patients or Approved visits: the time, the name, what
 // the visit is and with whom, the pills, and then what the pills are about.
@@ -177,21 +165,11 @@ function VisitRow({ row }: { row: Today["visits"][number] }) {
       })}
     >
       {row.internalNotes.length > 0 && (
-        <div className="mt-2 rounded-r-md border-l-[3px] border-ui-line-strong bg-ui-panel-2 px-3 py-2 text-[15px]">
-          <span className="mb-0.5 block text-[13px] font-semibold uppercase tracking-[0.06em] text-ui-text-3">
-            Internal note
-          </span>
-          {row.internalNotes.map((note, i) => (
-            <p
-              key={i}
-              className={`whitespace-pre-wrap ${WRAP} ${
-                i > 0 ? "mt-2 border-t border-ui-line pt-2" : ""
-              }`}
-            >
-              {note}
-            </p>
-          ))}
-        </div>
+        <NoteBox
+          label="Internal note"
+          notes={row.internalNotes}
+          className="mt-2"
+        />
       )}
     </PersonRow>
   );

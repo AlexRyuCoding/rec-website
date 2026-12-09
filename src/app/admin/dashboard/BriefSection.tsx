@@ -19,6 +19,10 @@ import { clinicTime, SECTION_LOOK, type SectionKey } from "./brief-look";
 // the pills alone. The emoji is decoration (aria-hidden); the title
 // carries the meaning.
 
+// A note or a name is read whole, and a long unbroken string wraps instead
+// of pushing the page sideways.
+export const WRAP = "break-words [overflow-wrap:anywhere]";
+
 export const PART_FAILED =
   "Practice Better could not be reached for this part. The rest of the brief is up to date.";
 
@@ -43,6 +47,44 @@ export function SectionChip({
     >
       {look.emoji}
     </span>
+  );
+}
+
+// A note shown as written, under its label ("Internal note", "Task note"):
+// each note in full, a line between notes; `none` when there is none.
+export function NoteBox({
+  label,
+  notes,
+  none,
+  className = "",
+}: {
+  label: string;
+  notes: string[];
+  none?: string;
+  className?: string;
+}) {
+  return (
+    <div
+      className={`rounded-r-md border-l-[3px] border-ui-line-strong bg-ui-panel-2 px-3 py-2 text-[15px] ${className}`}
+    >
+      <span className="mb-0.5 block text-[13px] font-semibold uppercase tracking-[0.06em] text-ui-text-3">
+        {label}
+      </span>
+      {notes.length === 0 ? (
+        <span className="text-ui-text-2">{none}</span>
+      ) : (
+        notes.map((note, i) => (
+          <p
+            key={i}
+            className={`whitespace-pre-wrap ${WRAP} ${
+              i > 0 ? "mt-2 border-t border-ui-line pt-2" : ""
+            }`}
+          >
+            {note}
+          </p>
+        ))
+      )}
+    </div>
   );
 }
 

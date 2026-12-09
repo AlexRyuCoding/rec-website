@@ -6,7 +6,7 @@ import type { BriefReply } from "@/lib/brief-server";
 import Banner from "../ui/Banner";
 import Button from "../ui/Button";
 import { Pill } from "../ui/StatusPill";
-import BriefSection from "./BriefSection";
+import BriefSection, { NoteBox, WRAP } from "./BriefSection";
 import { dueLook, herbalSummary, orderTags } from "./brief-look";
 
 // Herbal orders: every open "Herbal Med" task in Practice Better, soonest
@@ -47,7 +47,9 @@ function Order({
         </small>
       </div>
       <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1.5">
-        <span className="min-w-0 break-words text-[17px] font-semibold tracking-[-0.005em] [overflow-wrap:anywhere]">
+        <span
+          className={`min-w-0 text-[17px] font-semibold tracking-[-0.005em] ${WRAP}`}
+        >
           {order.name}
         </span>
         {tags.map((tag) => (
@@ -77,18 +79,12 @@ function Order({
         data-open={open ? "" : undefined}
       >
         <div>
-          <div className="mb-0.5 mt-2 rounded-r-md border-l-[3px] border-ui-line-strong bg-ui-panel-2 px-3 py-2 text-[15px]">
-            <span className="mb-0.5 block text-[13px] font-semibold uppercase tracking-[0.06em] text-ui-text-3">
-              Task note
-            </span>
-            {order.note === null ? (
-              <span className="text-ui-text-2">No note on this task.</span>
-            ) : (
-              <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
-                {order.note}
-              </p>
-            )}
-          </div>
+          <NoteBox
+            label="Task note"
+            notes={order.note === null ? [] : [order.note]}
+            none="No note on this task."
+            className="mb-0.5 mt-2"
+          />
         </div>
       </div>
     </div>

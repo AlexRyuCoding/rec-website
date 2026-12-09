@@ -7,7 +7,7 @@ import { leaveDashboard } from "@/lib/staff-login-redirect";
 import Banner from "../ui/Banner";
 import Button from "../ui/Button";
 import { fieldClass } from "../ui/styles";
-import BriefSection from "./BriefSection";
+import BriefSection, { WRAP } from "./BriefSection";
 import { goalChangedLine, goalLengthLine } from "./brief-look";
 
 // The Daily Brief's three goals — this month, this week, today — written
@@ -33,9 +33,6 @@ interface Draft {
   saving: boolean;
   failed: boolean;
 }
-
-// A long unbroken word wraps instead of pushing the column wider.
-const WRAP = "break-words [overflow-wrap:anywhere]";
 
 function GoalEditor({
   period,

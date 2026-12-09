@@ -12,7 +12,7 @@ import {
 } from "@/lib/brief";
 import type { BriefReply } from "@/lib/brief-server";
 import type { Goal } from "@/lib/brief-goals-server";
-import { formatMoney } from "@/lib/appointments";
+import { clinicDay, formatMoney } from "@/lib/appointments";
 import { CLINIC_TZ } from "@/lib/clinic-time";
 import type { PillLook } from "../ui/StatusPill";
 
@@ -166,10 +166,6 @@ export function orderTags(
   return tags;
 }
 
-function clinicDayOf(ms: number): string {
-  return new Date(ms).toLocaleDateString("en-CA", { timeZone: CLINIC_TZ });
-}
-
 // "8:30 am" in clinic time (a plain space, whatever the ICU version uses).
 export function clinicTime(ms: number): string {
   return new Date(ms)
@@ -193,7 +189,7 @@ export function goalChangedLine(goal: Goal, nowMs: number): string {
   const at = Date.parse(goal.updatedAt);
   if (!Number.isFinite(at)) return "";
   const line =
-    clinicDayOf(at) === clinicDayOf(nowMs)
+    clinicDay(at) === clinicDay(nowMs)
       ? `Changed today, ${clinicTime(at)}`
       : `Changed ${new Date(at).toLocaleDateString("en-US", {
           timeZone: CLINIC_TZ,
