@@ -1017,26 +1017,41 @@ anyone on a last visit) before it is relied on.
   - What it is: a masthead — the clinic's name, "For staff only · shred
     at the end of the day", "As of 7:42 am", "The Daily Brief" and the
     date on a band ("Monday, December 7, 2026") — then the three goals
-    as the headlines ("No goal written." for an empty one; left off if
-    the goals could not be loaded), the five numbers in tinted boxes,
+    as the headlines ("No goal written." for an empty one), the five
+    numbers in tinted boxes,
     and New patients today, Approved visits running out and Herbal
     orders, each list in two columns. US Letter, portrait. Large type
     for readers not at home on a screen: names 14.5 pt, text 12.5 pt,
     nothing under 9 pt.
+  - The goals on paper are the SAVED ones, never a half-typed edit (a
+    box open on the screen is not what prints). A goals read that failed
+    prints its line in their place: the screen's own "The goals could
+    not be loaded." (GOALS_NOT_LOADED) and " See the dashboard." A
+    re-read that fails with goals on the page leaves them on the paper,
+    as on the screen. Print waits for both the brief and the goals:
+    `onGoals` says undefined until the goals have answered (loaded or
+    failed), and until then the Print button is disabled and
+    `data-print` is not set, so a print never drops the goals silently.
   - It prints what is on the screen at that moment and nothing else
     (builder's call): the same people and the same words — labels, pill
     words, summaries and empty lines come from brief-look.ts, never
-    worded a second time; a part kept from an earlier load says "From
-    7:42 am."; a part that could not be loaded says "Could not be
-    loaded. See the dashboard."; "Forms: could not check" stays plain
-    words, never a warning. It asks Practice Better nothing, makes no
+    worded a second time (the service line, the goal periods, the day's
+    title and herbal's empty line are one function each, shared with
+    the screen; the due line is dueLineOnPaper over dueLook, so the two
+    cannot disagree); a part kept from an earlier load says "This list
+    is from 7:42 am; it could not be updated." (keptLine); a part that
+    could not be loaded says "Could not be loaded. See the dashboard.";
+    an incomplete day or list is a caution as on the screen, with "⚠"
+    in the warning colour; "Forms: could not check" stays plain words,
+    never a warning. It asks Practice Better nothing, makes no
     file and stores nothing: the browser prints the open page. The time
     on the paper is when its figures were read (asOfLine), not when the
     button was pressed — that is what a reader needs (builder's call).
     Herbal orders print with the task note open (paper cannot be
     pressed) and an empty box to tick with a pen (builder's call).
   - Always light, whatever theme the dashboard is in (builder's call:
-    paper is white). Its colours are LITERAL in brief-print.css — the
+    paper is white; do not regress). Its colours are LITERAL in
+    brief-print.css — the
     screen's section colours in their light-theme values, each beside
     the name of the staff-theme.css variable it mirrors (change one,
     change the other) — with `color-scheme: light` and
@@ -1048,9 +1063,10 @@ anyone on a last visit) before it is relied on.
     black-and-white print loses nothing but the colour (builder's call).
     The look guard is not involved: `bp-` classes are plain CSS.
   - The Print button sits beside Refresh (disabled until a brief is on
-    screen) and calls the browser's print.
+    screen and the goals have answered) and calls the browser's print.
   - The paper exists only while the Daily Brief is the tab on show and
-    a brief is on screen (do not regress: printing any other tab must be
+    a brief is on screen and the goals have answered (do not regress:
+    printing any other tab must be
     exactly what it was — no sheet, no page size, no audit row).
     BriefPanel then puts `data-print="brief"` on `<html>` (and takes it
     off when the tab is left or unmounted) and renders BriefPrint; every
@@ -1059,38 +1075,64 @@ anyone on a last visit) before it is relied on.
     paper carries `data-print-hide` (the dashboard's header and corner
     kiosk link in page.tsx, the brief's screen content, the lock's
     one-minute notice in DashboardLock.tsx); the photo goes by its class
-    (`.staff-backdrop`). The page size, margins and foot line are an
-    `@page` rule that BriefPrint renders itself (PAGE_RULE), not one in
-    the CSS file, which would apply it to every print.
+    (`.staff-backdrop`); the page's two wrappers in page.tsx carry
+    `data-print-flat` so they neither pad nor stretch the sheet (found by
+    that attribute, never by a Tailwind class or a tag, which a restyle
+    could change). The page size, margins and foot are an `@page` rule
+    that BriefPrint renders itself (pageRule, built from the day), not
+    one in the CSS file, which would apply it to every print —
+    brief-print-css.test.ts holds the file to this (only `.bp-sheet {
+    display: none; }` outside `@media print`, every selector under
+    `html[data-print="brief"]`, no `@page`). That rule is an inline
+    `<style>`: it depends on the content-security policy's `style-src
+    'unsafe-inline'` (next.config.js) — do not tighten one without the
+    other.
   - The masthead is a `<div>`, not a `<header>`: the site's
     src/app/ui/globals.css hides every header and footer in print (for
     the printed privacy notice).
   - Sections never split (the owner's rule; do not regress). The top
-    block (masthead, goals, numbers) and each section are `break-inside:
-    avoid`: a section that does not fit in what is left of a page starts
-    on the next one, leaving white space behind it. No person or order
-    is cut in two, and a section's title and summary are kept with what
-    follows them (`break-after: avoid`). The two columns are two REAL
-    halves of the list (twoHalves in brief-look.ts, pure, tested), never
-    CSS columns (do not swap them in): with CSS columns the browser does
-    not know a section's true height when it keeps it on one page.
-    twoHalves makes the TALLER half as short as it can be, a tie going
-    to the left, by an estimate in
-    printed lines (a person 3 + forms listed or lines of notes; an order
-    3 + lines of its note, 1 for none). Its first rule — the shortest
-    run from the start weighing at least half — was replaced: it made
-    the left half always the taller and pushed an ordinary day (the
-    mockup's) onto a third page.
+    block (masthead, goals, numbers) and every block of a section are
+    `break-inside: avoid`: a section that does not fit in what is left
+    of a page starts on the next one, leaving white space behind it. No
+    person or order is cut in two. A section's title, summary, kept
+    sentence and caution are INSIDE its first block, so they always go
+    with it — `break-after: avoid` alone is not honoured by Safari or
+    Firefox. The two columns are two REAL halves of the list (twoHalves
+    in brief-look.ts, pure, tested), never CSS columns (do not swap them
+    in): with CSS columns the browser does not know a section's true
+    height when it keeps it on one page. twoHalves makes the TALLER half
+    as short as it can be, a tie going to the left (it replaced a rule
+    that made the left half always the taller and pushed the mockup's
+    day onto a third page).
+  - The weights are printed HEIGHT in points, the same unit for a
+    person and an order (personPrintWeight, orderPrintWeight in
+    brief-look.ts, tested), from the paper's own type and checked
+    against Chromium's print on 2026-12-09 (estimates 1–10 % above what
+    was measured — they lean high on purpose). They count what takes a
+    line at half the page's width: a name that wraps, a service line
+    over about 38 characters (two lines), each missing form, each visit
+    flag's pill (a long label wraps to two lines), the rows of pills
+    under an order, every line of a note and every line a long one
+    wraps to. The weights used to be "lines" written inside
+    BriefPrint.tsx, untested: a line meant 18 pt in an order and 25 in
+    a person, so a page took six orders when it holds eight and the
+    clinic's seven orders printed as six and "continued" over one.
   - A section longer than a page is cut into consecutive groups
-    (pageGroups, tested) of at most PRINT_GROUP_BUDGET (48 of those
-    lines, both halves of a page): a group closes before the item that
-    would take it over; an item heavier than that is a group by itself.
-    Each group is a block of its own, kept whole, with its own two
-    halves; every block after the first is headed "<the section's
-    title>, continued" in the section's colour. So a long list reads
-    straight on, page after page, instead of as the two halves of the
-    whole list. Only such a section may break, and only between its
-    blocks; a list within the budget is one group.
+    (pageGroups, tested): a group closes before the item that would make
+    the TALLER of its two halves higher than the budget — one column of
+    a US Letter page under a section's heading, PRINT_GROUP_BUDGET =
+    705.6 pt less 52 (title and summary), less 20 for a kept sentence
+    and 22 for a caution (printBudget). An item taller than that is a
+    group by itself (it then breaks across pages, left half only). Seen:
+    a page holds eight orders with five-line notes (four a column) and
+    fourteen new patients with a wrapped service line and a pill (seven
+    a column). Each group is a block of its own, kept whole, with its
+    own two halves; every block after the first is headed "<the
+    section's title>, continued · Mon, Dec 7" in the section's colour
+    (continuedLine) — the day dates a loose page in every browser. So a
+    long list reads straight on, page after page. Only such a section
+    may break, and only between its blocks; a list that fits is one
+    group.
   - Audit: every print writes a row, every time — action brief_print
     ("Printed the daily brief"; detail = the day; patients = those named
     in New patients, Approved visits and Herbal orders who are in our
@@ -1110,17 +1152,34 @@ anyone on a last visit) before it is relied on.
     when the row could not be written. The ids come from the page, so
     they are only as good as what the browser sent: the authoritative
     record of who was SHOWN is the brief_view row the server wrote when
-    the brief was loaded.
+    the brief was loaded. Known, accepted: opening the print dialog and
+    cancelling it still writes "Printed the daily brief" — the row is
+    written when the browser is ABOUT to print, the safe direction; and
+    a print in the narrow window where the server has already locked the
+    dashboard but the page still shows the brief is answered 423 and
+    writes no row (the route locks with the dashboard, like every
+    dashboard route).
   - The foot of every page (builder's wording; the owner saw it in the
     mockup): "This page names patients. Keep it at the front desk and
-    shred it at the end of the day." and "Page 1 of 2". It is page-margin
-    text, which Chrome prints and not every browser does; the masthead's
-    "For staff only · shred at the end of the day" carries the reminder
-    for the others. The section emoji print, as on the screen.
-  - Seen: walked in Chromium against a simulated server — the mockup's
-    own day prints on 2 pages; from the dark look the paper is the same;
-    another tab prints as before, with no audit request; one
-    `beforeprint` is one request. NOT seen: a real printer, printing
+    shred it at the end of the day." at the left, "Daily Brief · Mon,
+    Dec 7 · Page 2 of 3" at the right (pageFootContent, the day from
+    `reply.day`), in Arial / Helvetica (the page's own fonts have hashed
+    names there). It is page-margin text, which Chrome prints; Safari and
+    Firefox print none, so there pages 2 and later carry only the
+    "continued" headings' day, and the masthead's "For staff only · shred
+    at the end of the day" carries the reminder — print from Chrome. The
+    section emoji print, as on the screen.
+  - Seen: walked in Chromium against a simulated server (twice, the
+    second time on 2026-12-09 after the review) — the mockup's own day
+    prints on 2 pages, dated at the foot of both; 7 and 8 orders with
+    five-line notes are one block on one page, 9 and 12 two blocks, the
+    second "Herbal orders, continued · Mon, Dec 7"; 13 and 14 new
+    patients with long service names fit one page, 15 do not; five visit
+    rows with two flags and a three-line note each stay whole; goals
+    that failed, a kept part, an empty day and a part not loaded each
+    say so; a note's indentation survives; from the dark look the paper
+    is the same, pixel for pixel; another tab prints as before, with no
+    audit request; one `beforeprint` is one request. NOT seen: a real printer, printing
     from Safari or an iPad (the page-margin foot above all), and a real
     day printed by the owner.
 - The routes are dashboardRoutes (401, 423 when locked, no-store). GET
@@ -1187,10 +1246,14 @@ anyone on a last visit) before it is relied on.
   WRAP in BriefSection.tsx); Pill (admin/ui/StatusPill.tsx);
   `.ui-section-edge`, `.ui-edge-*` and `.ui-fold` in staff-theme.css;
   supabase/migrations/0024_daily_brief.sql. On paper: BriefPrint.tsx and
-  brief-print.css; twoHalves, pageGroups, PRINT_GROUP_BUDGET, asOfLine
-  and printedPatientIds in brief-look.ts; the print route
+  brief-print.css (brief-print-css.test.ts; the sheet's words in
+  BriefPrint.test.tsx); twoHalves, pageGroups, PRINT_GROUP_BUDGET,
+  printBudget, personPrintWeight, orderPrintWeight, dueLineOnPaper,
+  keptLine, continuedLine, pageFootContent, asOfLine and
+  printedPatientIds in brief-look.ts; the print route
   src/app/api/admin/brief/print/route.ts (src/lib/brief-print-route.test.ts);
-  `onGoals` in BriefGoals.tsx (the goals on screen, handed to the paper);
+  `onGoals` in BriefGoals.tsx (the saved goals, handed to the paper;
+  undefined until they have answered);
   supabase/migrations/0025_audit_brief_print.sql (merged separately, as
   #98).
 
