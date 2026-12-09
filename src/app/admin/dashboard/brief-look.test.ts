@@ -17,6 +17,8 @@ import {
   mergeBrief,
   newPatientsSummary,
   orderTags,
+  pageGroups,
+  PRINT_GROUP_BUDGET,
   printedPatientIds,
   twoHalves,
   visitLook,
@@ -809,13 +811,27 @@ describe("twoHalves", () => {
     ]);
   });
 
-  it("the first half is the shortest run from the start that weighs at least half", () => {
+  it("the split makes the taller half as short as it can be", () => {
     expect(twoHalves([10, 1, 1], byValue)).toEqual([[10], [1, 1]]);
-    expect(twoHalves([1, 1, 10], byValue)).toEqual([[1, 1, 10], []]);
+    expect(twoHalves([1, 1, 10], byValue)).toEqual([[1, 1], [10]]);
     expect(twoHalves([3, 3, 2, 4], byValue)).toEqual([
       [3, 3],
       [2, 4],
     ]);
+    // k=2: 16 | 23 (taller 23) beats k=3: 24 | 15 (taller 24).
+    expect(twoHalves([8, 8, 8, 8, 7], byValue)).toEqual([
+      [8, 8],
+      [8, 8, 7],
+    ]);
+  });
+
+  it("a tie goes to the left: the left half takes the extra", () => {
+    // k=2: 8 | 12 and k=3: 12 | 8 tie at 12.
+    expect(twoHalves([4, 4, 4, 4, 4], byValue)).toEqual([
+      [4, 4, 4],
+      [4, 4],
+    ]);
+    expect(twoHalves([5, 5], byValue)).toEqual([[5], [5]]);
   });
 
   it("keeps the order: the halves read together are the list", () => {
@@ -874,5 +890,44 @@ describe("printedPatientIds", () => {
       herbal: null,
     } as BriefReply;
     expect(printedPatientIds(reply)).toEqual([]);
+  });
+});
+
+describe("pageGroups", () => {
+  const byValue = (n: number) => n;
+
+  it("a list within the budget is one group", () => {
+    expect(pageGroups([8, 8, 8], byValue, 48)).toEqual([[8, 8, 8]]);
+    expect(pageGroups([8, 8, 8, 8, 8, 8], byValue, 48)).toEqual([
+      [8, 8, 8, 8, 8, 8],
+    ]);
+  });
+
+  it("closes a group before the item that would take it over the budget", () => {
+    const twelve = Array.from({ length: 12 }, (_, i) => ({ i, w: 8 }));
+    const groups = pageGroups(twelve, (item) => item.w, 48);
+    expect(groups.map((g) => g.map((item) => item.i))).toEqual([
+      [0, 1, 2, 3, 4, 5],
+      [6, 7, 8, 9, 10, 11],
+    ]);
+  });
+
+  it("an item heavier than the budget is a group by itself", () => {
+    expect(pageGroups([8, 8, 60, 8], byValue, 48)).toEqual([[8, 8], [60], [8]]);
+    expect(pageGroups([60], byValue, 48)).toEqual([[60]]);
+  });
+
+  it("an empty list is no groups", () => {
+    expect(pageGroups([], byValue)).toEqual([]);
+  });
+
+  it("keeps the order, and uses PRINT_GROUP_BUDGET by default", () => {
+    const items = [5, 30, 7, 20, 2, 40, 1, 3, 25];
+    const groups = pageGroups(items, byValue);
+    expect(groups.flat()).toEqual(items);
+    for (const group of groups) {
+      const sum = group.reduce((a, b) => a + b, 0);
+      expect(group.length === 1 || sum <= PRINT_GROUP_BUDGET).toBe(true);
+    }
   });
 });

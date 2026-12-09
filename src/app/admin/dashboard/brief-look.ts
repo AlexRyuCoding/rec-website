@@ -447,22 +447,62 @@ export function glanceTiles(reply: BriefReply): GlanceTile[] {
 // ---- The printed brief (BriefPrint.tsx) ----
 
 // A section's list in two halves for the paper's two columns, in order: the
-// first half is the shortest run from the start whose weight is at least
-// half of the whole (one item, at least, when there is any). `weight`: an
-// estimate of an item's printed height, enough to balance the columns. The
-// page splits the list itself, rather than CSS columns, so the browser
-// knows the section's true height when it keeps the section on one page.
+// split that makes the TALLER half as short as it can be; on a tie the left
+// half takes the extra. At least one item goes left when there is any.
+// `weight`: an estimate of an item's printed height, enough to balance the
+// columns. The page splits the list itself, rather than CSS columns, so the
+// browser knows the section's true height when it keeps it on one page.
 export function twoHalves<T>(
   items: T[],
   weight: (item: T) => number
 ): [T[], T[]] {
-  const total = items.reduce((sum, item) => sum + weight(item), 0);
-  let run = 0;
-  for (let i = 0; i < items.length; i++) {
-    run += weight(items[i]);
-    if (run >= total / 2) return [items.slice(0, i + 1), items.slice(i + 1)];
+  const weights = items.map(weight);
+  const total = weights.reduce((sum, w) => sum + w, 0);
+  let split = items.length > 0 ? 1 : 0;
+  let tallest = Infinity;
+  let left = 0;
+  for (let k = 1; k <= items.length; k++) {
+    left += weights[k - 1];
+    const taller = Math.max(left, total - left);
+    // `<=`: a tie moves the split right, so the left half takes the extra.
+    if (taller <= tallest) {
+      tallest = taller;
+      split = k;
+    }
   }
-  return [items.slice(), []];
+  return [items.slice(0, split), items.slice(split)];
+}
+
+// About what fits on one printed page, in the same units as the weights
+// (≈ printed lines), both halves together.
+export const PRINT_GROUP_BUDGET = 48;
+
+// A list longer than a page is printed as consecutive blocks that each fit
+// a page, each block in its own two halves — so it reads straight on, page
+// after page, instead of as two halves of the whole list. A group closes
+// before the item that would take it over the budget; an item heavier than
+// the budget is a group by itself. A list within the budget is ONE group.
+// Order is always kept.
+export function pageGroups<T>(
+  items: T[],
+  weight: (item: T) => number,
+  budget: number = PRINT_GROUP_BUDGET
+): T[][] {
+  const groups: T[][] = [];
+  let current: T[] = [];
+  let used = 0;
+  for (const item of items) {
+    const w = weight(item);
+    if (current.length > 0 && used + w > budget) {
+      groups.push(current);
+      current = [];
+      used = 0;
+    }
+    current.push(item);
+    used += w;
+  }
+  if (current.length > 0) groups.push(current);
+  return groups;
 }
 
 // "As of 7:42 am": the time the figures on the paper are from (when the

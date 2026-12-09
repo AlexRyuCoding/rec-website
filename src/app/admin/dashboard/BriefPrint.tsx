@@ -18,6 +18,7 @@ import {
   NO_TASK_NOTE,
   newPatientsSummary,
   orderTags,
+  pageGroups,
   SECTION_LOOK,
   TODAY_INCOMPLETE,
   twoHalves,
@@ -255,24 +256,51 @@ function OrderItem({ order }: { order: HerbalOrder }) {
   );
 }
 
+// Estimated printed heights (≈ lines), to balance the two columns and to
+// cut a long list into page-sized blocks.
+const newPatientWeight = (row: NewPatient) =>
+  3 + (row.forms.status === "missing" ? row.forms.forms.length : 0);
+const visitWeight = (row: VisitPerson) =>
+  3 +
+  row.internalNotes.reduce(
+    (sum, note) => sum + printedLines(note, PERSON_NOTE_CHARS),
+    0
+  );
+const orderWeight = (order: HerbalOrder) =>
+  3 + (order.note ? printedLines(order.note, ORDER_NOTE_CHARS) : 1);
+
 // A list in the paper's two columns: two real halves, so the browser knows
-// the section's true height (see brief-print.css).
-function TwoColumns<T>({
-  items,
+// the block's true height (see brief-print.css). A list longer than a page
+// comes as several groups (pageGroups): each is a block of its own, with its
+// own two halves, so the list reads straight on from page to page; every
+// block after the first says whose list it continues.
+function Blocks<T>({
+  groups,
   weight,
   render,
+  title,
 }: {
-  items: T[];
+  groups: T[][];
   weight: (item: T) => number;
   render: (item: T) => ReactNode;
+  title: string;
 }) {
-  const [first, second] = twoHalves(items, weight);
-  return (
-    <div className="bp-items">
-      <div className="bp-half">{first.map(render)}</div>
-      <div className="bp-half">{second.map(render)}</div>
+  const halves = (items: T[]) => {
+    const [first, second] = twoHalves(items, weight);
+    return (
+      <div className="bp-items">
+        <div className="bp-half">{first.map(render)}</div>
+        <div className="bp-half">{second.map(render)}</div>
+      </div>
+    );
+  };
+  if (groups.length <= 1) return halves(groups[0] ?? []);
+  return groups.map((group, i) => (
+    <div key={i} className="bp-block">
+      {i > 0 && <p className="bp-continued">{title}, continued</p>}
+      {halves(group)}
     </div>
-  );
+  ));
 }
 
 // One section: its emoji and title, its summary, then the list — or the
@@ -285,6 +313,7 @@ function Story({
   loaded,
   empty,
   caution,
+  whole,
   children,
 }: {
   section: SectionKey;
@@ -294,11 +323,16 @@ function Story({
   loaded: boolean;
   empty: string | null;
   caution?: string;
+  // One page-sized block (or none): the section is kept whole on a page. A
+  // longer one may break between its blocks.
+  whole: boolean;
   children?: ReactNode;
 }) {
   const look = SECTION_LOOK[section];
   return (
-    <section className={`bp-story ${COLOUR[section]}`}>
+    <section
+      className={`bp-story ${whole ? "bp-story-whole" : ""} ${COLOUR[section]}`}
+    >
       <h2 className="bp-serif">
         <span className="bp-emoji" aria-hidden="true">
           {look.emoji}
@@ -334,6 +368,14 @@ export default function BriefPrint({
   const newPatients = today?.newPatients ?? [];
   const visits = today?.visits ?? [];
   const orders = herbal?.orders ?? [];
+  const newPatientGroups = pageGroups(newPatients, newPatientWeight);
+  const visitGroups = pageGroups(visits, visitWeight);
+  const orderGroups = pageGroups(orders, orderWeight);
+  const titles = {
+    newPatients: `${SECTION_LOOK.newPatients.title} today`,
+    visits: SECTION_LOOK.visits.title,
+    herbal: SECTION_LOOK.herbal.title,
+  };
 
   return (
     <div className="bp-sheet">
@@ -391,45 +433,41 @@ export default function BriefPrint({
       <div className="bp-stories">
         <Story
           section="newPatients"
-          title={`${SECTION_LOOK.newPatients.title} today`}
+          title={titles.newPatients}
           summary={newPatientsSummary(newPatients)}
           keptFrom={todayFrom}
           loaded={today !== null}
           empty={newPatients.length === 0 ? EMPTY_LINE.newPatients : null}
+          whole={newPatientGroups.length <= 1}
         >
-          <TwoColumns
-            items={newPatients}
-            weight={(row) =>
-              3 + (row.forms.status === "missing" ? row.forms.forms.length : 0)
-            }
+          <Blocks
+            groups={newPatientGroups}
+            weight={newPatientWeight}
             render={(row) => <NewPatientItem key={row.id} row={row} />}
+            title={titles.newPatients}
           />
         </Story>
 
         <Story
           section="visits"
-          title={SECTION_LOOK.visits.title}
+          title={titles.visits}
           summary={visitsSummary(visits)}
           keptFrom={todayFrom}
           loaded={today !== null}
           empty={visits.length === 0 ? EMPTY_LINE.visits : null}
+          whole={visitGroups.length <= 1}
         >
-          <TwoColumns
-            items={visits}
-            weight={(row) =>
-              3 +
-              row.internalNotes.reduce(
-                (sum, note) => sum + printedLines(note, PERSON_NOTE_CHARS),
-                0
-              )
-            }
+          <Blocks
+            groups={visitGroups}
+            weight={visitWeight}
             render={(row) => <VisitItem key={row.id} row={row} />}
+            title={titles.visits}
           />
         </Story>
 
         <Story
           section="herbal"
-          title={SECTION_LOOK.herbal.title}
+          title={titles.herbal}
           summary={herbalSummary(orders)}
           keptFrom={herbalFrom}
           loaded={herbal !== null}
@@ -441,15 +479,14 @@ export default function BriefPrint({
               : null
           }
           caution={herbal && !herbal.complete ? HERBAL_INCOMPLETE : undefined}
+          whole={orderGroups.length <= 1}
         >
           {orders.length > 0 && (
-            <TwoColumns
-              items={orders}
-              weight={(order) =>
-                3 +
-                (order.note ? printedLines(order.note, ORDER_NOTE_CHARS) : 1)
-              }
+            <Blocks
+              groups={orderGroups}
+              weight={orderWeight}
               render={(order) => <OrderItem key={order.id} order={order} />}
+              title={titles.herbal}
             />
           )}
         </Story>

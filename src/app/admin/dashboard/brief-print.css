@@ -260,8 +260,27 @@
     margin-top: 10pt;
   }
   html[data-print="brief"] .bp-story {
-    break-inside: avoid;
     margin-bottom: 11pt;
+  }
+  /* A section of one page-sized block is kept whole. A longer one
+     (pageGroups) may break, but only between its blocks: each block is
+     kept whole and has its own two halves, so the list reads straight on
+     from page to page; every block after the first is headed by a small
+     "…, continued" line in the section's colour. */
+  html[data-print="brief"] .bp-story-whole,
+  html[data-print="brief"] .bp-block {
+    break-inside: avoid;
+  }
+  html[data-print="brief"] .bp-continued {
+    margin-top: 8pt;
+    padding-bottom: 2pt;
+    border-bottom: 1pt solid var(--bp-c);
+    color: var(--bp-c);
+    font-size: 11pt;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    break-after: avoid;
   }
   html[data-print="brief"] .bp-story h2,
   html[data-print="brief"] .bp-story .bp-deck {
