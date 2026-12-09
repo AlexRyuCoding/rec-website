@@ -26,6 +26,7 @@ import {
   keptLine,
   mergeBrief,
   newPatientsSummary,
+  settledBrief,
   orderPrintWeight,
   orderTags,
   pageFootContent,
@@ -140,6 +141,12 @@ describe("formsLook", () => {
     expect(formsLook({ status: "unknown" })).toEqual({
       look: null,
       label: "Forms: could not check",
+    });
+  });
+  it("checking is plain text, never a pill", () => {
+    expect(formsLook({ status: "checking" })).toEqual({
+      look: null,
+      label: "Forms: checking…",
     });
   });
 });
@@ -472,6 +479,49 @@ function reply(
     herbal,
   };
 }
+
+describe("the first stage (checking)", () => {
+  const person = (forms: FormsAnswer) => ({
+    id: "s1",
+    at: "2026-12-08T17:00:00Z",
+    patientId: null,
+    name: "A",
+    service: null,
+    practitioner: null,
+    forms,
+  });
+  const first = (): BriefReply => ({
+    ...reply({
+      newPatients: [
+        person({ status: "checking" }),
+        person({ status: "complete" }),
+      ],
+      insurance: { total: 3, none: 0, unknown: 0, checking: 3 },
+    }),
+    checking: true,
+  });
+
+  it("no all-clear while forms or insurance are being checked", () => {
+    const t = glanceTiles(first());
+    expect(t[1].lines).toEqual(["Checking forms…"]);
+    expect(t[4]).toMatchObject({ value: "—", lines: ["Checking…"] });
+    expect(newPatientsSummary(first().today!.newPatients)).toBe(
+      "2 today · checking forms…"
+    );
+  });
+
+  it("settledBrief: what was still checking becomes could not check", () => {
+    const s = settledBrief(first());
+    expect(s.checking).toBeUndefined();
+    expect(s.today!.newPatients.map((p) => p.forms.status)).toEqual([
+      "unknown",
+      "complete",
+    ]);
+    expect(s.today!.insurance).toEqual({ total: 3, none: 0, unknown: 3 });
+    const whole = reply();
+    expect(settledBrief(whole)).toBe(whole);
+  });
+});
 
 describe("glanceTiles", () => {
   it("is five tiles in order with names", () => {

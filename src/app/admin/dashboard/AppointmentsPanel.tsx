@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { readStages } from "@/lib/staged-reply";
 import { ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
 import {
   AppointmentRow,
@@ -148,6 +149,23 @@ function Row({ row }: { row: AppointmentRow }) {
   );
 }
 
+// A first stage left on screen when the rest never came: what was still
+// being checked is "Could not check", never a "Checking…" that stays.
+function withoutChecking(
+  list: AppointmentsReply | null
+): AppointmentsReply | null {
+  if (!list?.checking) return list;
+  return {
+    ...list,
+    checking: undefined,
+    rows: list.rows.map((r) =>
+      r.insurance?.status === "checking"
+        ? { ...r, insurance: { status: "unknown", payer: null } }
+        : r
+    ),
+  };
+}
+
 // Dashboard → Appointments: one clinic day's appointments from Practice
 // Better — fee, paid, insurance on file and internal notes beside each —
 // so "who pays what today" is read in one look. `active` is false while
@@ -165,6 +183,8 @@ export default function AppointmentsPanel({ active }: { active: boolean }) {
   const [resting, setResting] = useState(false);
 
   const askedRef = useRef<string | null>(null);
+  // Whether a list for the day asked for is on screen.
+  const listShownRef = useRef(false);
   // Only the reply to the latest request is shown: a slow answer for the
   // day that was open before must not replace the one now open.
   const requestRef = useRef(0);
@@ -202,22 +222,48 @@ export default function AppointmentsPanel({ active }: { active: boolean }) {
         leaveDashboard(res.status);
         return;
       }
-      const data = (await res.json().catch(() => ({}))) as Partial<
-        AppointmentsReply & { error: string }
-      >;
-      if (request !== requestRef.current) return;
-      if (!res.ok || !Array.isArray(data.rows)) {
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as {
+          error?: string;
+        };
+        if (request !== requestRef.current) return;
         setFailure({
           unreachable: res.status === 502,
           message: data.error ?? "The appointments could not be loaded.",
         });
         return;
       }
-      setList(data as AppointmentsReply);
-      setToday(data.today ?? null);
-      setFailure(null);
+      // The list may come in two stages: first with insurance "Checking…",
+      // then whole (staged-reply.ts).
+      let whole = false as boolean;
+      let lateError: string | undefined;
+      await readStages(res, (value) => {
+        if (request !== requestRef.current) return;
+        const data = value as Partial<AppointmentsReply & { error: string }>;
+        if (!Array.isArray(data.rows)) {
+          lateError = data.error;
+          return;
+        }
+        // A list already on screen stays until the whole answer is in: a
+        // refresh never turns its insurance back to "Checking…".
+        if (data.checking && listShownRef.current) return;
+        listShownRef.current = true;
+        whole = !data.checking;
+        setList(data as AppointmentsReply);
+        setToday(data.today ?? null);
+        setFailure(null);
+      });
+      if (request !== requestRef.current) return;
+      if (!whole) {
+        setList(withoutChecking);
+        setFailure({
+          unreachable: false,
+          message: lateError ?? "The appointments could not be loaded.",
+        });
+      }
     } catch {
       if (request !== requestRef.current) return;
+      setList(withoutChecking);
       setFailure({
         unreachable: false,
         message: "The appointments could not be loaded.",
@@ -262,6 +308,7 @@ export default function AppointmentsPanel({ active }: { active: boolean }) {
     askedRef.current = day;
     setAsked(day);
     setList(null);
+    listShownRef.current = false;
     setFailure(null);
     if (!wait) {
       void load();

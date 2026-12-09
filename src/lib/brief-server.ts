@@ -74,11 +74,20 @@ export interface BriefReply {
     visits: (BriefPerson & { flags: VisitFlag[]; internalNotes: string[] })[];
     // `total`: the day's insurance appointment rows; `none`: those whose
     // patient Practice Better answered has no insurance on file; `unknown`:
-    // those it could not tell.
-    insurance: { total: number; none: number; unknown: number };
+    // those it could not tell; `checking` (first stage only): those still
+    // being looked up.
+    insurance: {
+      total: number;
+      none: number;
+      unknown: number;
+      checking?: number;
+    };
   };
   // null = the tasks could not be read.
   herbal: null | { orders: HerbalOrder[]; complete: boolean };
+  // Only on the first stage of a reply: the look-ups are still running —
+  // forms say "checking", no receipt is credited yet.
+  checking?: true;
 }
 
 const MEMO_MAX = 2_000;
@@ -125,6 +134,9 @@ export async function loadBrief(
     fetchRecord?: (pbClientId: string) => Promise<unknown>;
     memo?: BriefMemo;
     insuranceMemo?: InsuranceMemo;
+    // Called with the brief before the look-ups run, when there are any:
+    // the page shows it while they do.
+    onPartial?: (reply: BriefReply) => void;
   } = {}
 ): Promise<{ reply: BriefReply; patientIds: string[] }> {
   const now = new Date(nowMs);
@@ -291,41 +303,60 @@ export async function loadBrief(
     ...insuranceJobs,
     ...receiptOnlyIds.map(formJob),
   ];
-  await runLookups(jobs);
-
-  let today: BriefReply["today"] = null;
-  if (sessions && parsed) {
-    const visits = individual.flatMap((a) => {
-      const flags = visitsRunningOut(a.internalNotes);
-      return flags.length > 0
-        ? [{ ...personOf(a), flags, internalNotes: a.internalNotes }]
-        : [];
-    });
-    today = {
-      glance: glanceOf(appointments),
-      cancelled: parsed.cancelled,
-      complete: sessions.complete,
-      newPatients: newAppointments.map((a) => ({
-        ...personOf(a),
-        forms: formsOf.get(a.pbClientId!) ?? { status: "unknown" },
-      })),
-      visits,
-      insurance: {
-        total: insuranceRows.length,
-        none: insuranceRows.filter(
-          (a) => found.get(a.pbClientId!)?.onFile === false
-        ).length,
-        unknown: insuranceRows.filter((a) => !found.has(a.pbClientId!)).length,
-      },
+  // The reply as it stands. `checking`: the look-ups have not run yet, so
+  // what they would answer is "checking", not "unknown".
+  const replyNow = (checking: boolean): BriefReply => {
+    let today: BriefReply["today"] = null;
+    if (sessions && parsed) {
+      const visits = individual.flatMap((a) => {
+        const flags = visitsRunningOut(a.internalNotes);
+        return flags.length > 0
+          ? [{ ...personOf(a), flags, internalNotes: a.internalNotes }]
+          : [];
+      });
+      const notFound = insuranceRows.filter(
+        (a) => !found.has(a.pbClientId!)
+      ).length;
+      today = {
+        glance: glanceOf(appointments),
+        cancelled: parsed.cancelled,
+        complete: sessions.complete,
+        newPatients: newAppointments.map((a) => ({
+          ...personOf(a),
+          forms:
+            formsOf.get(a.pbClientId!) ??
+            (checking ? { status: "checking" } : { status: "unknown" }),
+        })),
+        visits,
+        insurance: {
+          total: insuranceRows.length,
+          none: insuranceRows.filter(
+            (a) => found.get(a.pbClientId!)?.onFile === false
+          ).length,
+          unknown: checking ? 0 : notFound,
+          ...(checking ? { checking: notFound } : {}),
+        },
+      };
+    }
+    const herbal: BriefReply["herbal"] = tasksRead
+      ? {
+          orders: herbalOrders(tasks, patients, signed, day),
+          complete: tasksRead.complete,
+        }
+      : null;
+    return {
+      day,
+      fetchedAt: now.toISOString(),
+      today,
+      herbal,
+      ...(checking ? { checking: true as const } : {}),
     };
-  }
+  };
 
-  const herbal: BriefReply["herbal"] = tasksRead
-    ? {
-        orders: herbalOrders(tasks, patients, signed, day),
-        complete: tasksRead.complete,
-      }
-    : null;
+  if (jobs.length > 0 && deps.onPartial) deps.onPartial(replyNow(true));
+  await runLookups(jobs);
+  const reply = replyNow(false);
+  const { today, herbal } = reply;
 
   const patientIds = new Set<string>();
   for (const p of today?.newPatients ?? [])
@@ -336,7 +367,7 @@ export async function loadBrief(
     if (o.patientId) patientIds.add(o.patientId);
 
   return {
-    reply: { day, fetchedAt: now.toISOString(), today, herbal },
+    reply,
     patientIds: [...patientIds],
   };
 }

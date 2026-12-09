@@ -5,7 +5,9 @@ import { parseDay } from "@/lib/appointments";
 import {
   loadAppointments,
   PracticeBetterUnavailable,
+  type AppointmentsReply,
 } from "@/lib/appointments-server";
+import { stagedReply } from "@/lib/staged-reply";
 import { dashboardRoute } from "@/lib/staff-route";
 
 const noStore = { "Cache-Control": "no-store" };
@@ -32,34 +34,38 @@ export const GET = dashboardRoute(async (req, { email: staffEmail }) => {
   }
 
   const supabase = createServiceClient();
-  let loaded;
-  try {
-    loaded = await loadAppointments(supabase, day, now);
-  } catch (e) {
-    if (e instanceof PracticeBetterUnavailable) {
+  // The list first, while the insurance look-ups run; then the whole
+  // answer (staged-reply.ts). Any error comes before the list.
+  return stagedReply<AppointmentsReply>(
+    async (early) => {
+      const loaded = await loadAppointments(supabase, day, now, {
+        onList: early,
+      });
+      await recordStaffActionOnce(
+        supabase,
+        {
+          staffEmail,
+          action: "appointments_view",
+          patientIds: loaded.patientIds,
+          detail: day,
+        },
+        now
+      );
+      return loaded.reply;
+    },
+    (e) => {
+      if (e instanceof PracticeBetterUnavailable) {
+        return NextResponse.json(
+          { error: "Practice Better could not be reached." },
+          { status: 502, headers: noStore }
+        );
+      }
+      // A fixed line only: the error may carry what was being read.
+      console.error("appointments load failed");
       return NextResponse.json(
-        { error: "Practice Better could not be reached." },
-        { status: 502, headers: noStore }
+        { error: "Database error" },
+        { status: 500, headers: noStore }
       );
     }
-    // A fixed line only: the error may carry what was being read.
-    console.error("appointments load failed");
-    return NextResponse.json(
-      { error: "Database error" },
-      { status: 500, headers: noStore }
-    );
-  }
-
-  await recordStaffActionOnce(
-    supabase,
-    {
-      staffEmail,
-      action: "appointments_view",
-      patientIds: loaded.patientIds,
-      detail: day,
-    },
-    now
   );
-
-  return NextResponse.json(loaded.reply, { headers: noStore });
 });

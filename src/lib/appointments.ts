@@ -259,7 +259,8 @@ export function insuranceFromRecord(record: unknown): InsuranceFound | null {
   return { onFile: true, payer: payers.length ? payers.join(", ") : null };
 }
 
-export type InsuranceStatus = "on_file" | "none" | "unknown";
+// "checking": only in the first stage of a reply, while the look-up runs.
+export type InsuranceStatus = "on_file" | "none" | "unknown" | "checking";
 
 export interface AppointmentRow {
   id: string;
@@ -306,11 +307,13 @@ export function shownName(
 // Better sent.
 // `insurance` is keyed by Practice Better client id; a patient booked into
 // an insurance service with no entry there is "unknown" — we did not find
-// out, which is not the same as "none on file".
+// out, which is not the same as "none on file". One in `checking` is still
+// being looked up (the first stage of a reply).
 export function appointmentRows(
   appointments: DayAppointment[],
   patients: KnownPatient[],
-  insurance: Map<string, InsuranceFound>
+  insurance: Map<string, InsuranceFound>,
+  checking: ReadonlySet<string> = new Set()
 ): AppointmentRow[] {
   const byPbId = new Map(
     patients.filter((p) => p.pb_client_id).map((p) => [p.pb_client_id!, p])
@@ -336,7 +339,10 @@ export function appointmentRows(
       insurance: !isInsuranceService(a.service)
         ? null
         : !found
-          ? { status: "unknown", payer: null }
+          ? {
+              status: checking.has(a.pbClientId!) ? "checking" : "unknown",
+              payer: null,
+            }
           : found.onFile
             ? { status: "on_file", payer: found.payer }
             : { status: "none", payer: null },

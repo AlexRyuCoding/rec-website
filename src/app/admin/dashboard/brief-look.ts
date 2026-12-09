@@ -88,6 +88,8 @@ export function formsLook(a: FormsAnswer): {
       return { look: WARN, label: "Forms missing" };
     case "none_sent":
       return { look: WARN, label: "No forms sent" };
+    case "checking":
+      return { look: null, label: "Forms: checking…" };
     default:
       return { look: null, label: "Forms: could not check" };
   }
@@ -252,14 +254,16 @@ function formsCounts(rows: { forms: FormsAnswer }[]) {
     (r) => r.forms.status === "missing" || r.forms.status === "none_sent"
   ).length;
   const unknown = rows.filter((r) => r.forms.status === "unknown").length;
-  return { need, unknown };
+  const checking = rows.filter((r) => r.forms.status === "checking").length;
+  return { need, unknown, checking };
 }
 
 export function newPatientsSummary(rows: { forms: FormsAnswer }[]): string {
   if (rows.length === 0) return "";
-  const { need, unknown } = formsCounts(rows);
+  const { need, unknown, checking } = formsCounts(rows);
   const parts = [`${rows.length} today`];
-  if (need > 0)
+  if (checking > 0) parts.push("checking forms…");
+  else if (need > 0)
     parts.push(`${need} still ${need === 1 ? "needs" : "need"} forms`);
   else if (unknown === 0) parts.push("all forms complete");
   if (unknown > 0) parts.push(`${unknown} could not be checked`);
@@ -362,6 +366,31 @@ export function mergeBrief(
   return { reply: { ...fresh, today, herbal }, todayFrom, herbalFrom };
 }
 
+// A first stage (`checking`) whose whole answer never came: what was still
+// being checked becomes "could not check", so no "checking" stays on the
+// page. Anything else is returned as it is.
+export function settledBrief(reply: BriefReply): BriefReply {
+  if (!reply.checking) return reply;
+  const t = reply.today;
+  return {
+    ...reply,
+    checking: undefined,
+    today: t && {
+      ...t,
+      newPatients: t.newPatients.map((p) =>
+        p.forms.status === "checking"
+          ? { ...p, forms: { status: "unknown" } }
+          : p
+      ),
+      insurance: {
+        total: t.insurance.total,
+        none: t.insurance.none,
+        unknown: t.insurance.unknown + (t.insurance.checking ?? 0),
+      },
+    },
+  };
+}
+
 // `linkLine`: the one line of `lines` the page shows as a link to the
 // Appointments tab (the insurance tile, when some appointments have no
 // insurance on file).
@@ -424,9 +453,10 @@ export function glanceTiles(reply: BriefReply): GlanceTile[] {
   } else if (t.newPatients.length === 0) {
     newPatients = tile("newPatients", "New patients", 0, ["None today"]);
   } else {
-    const { need, unknown } = formsCounts(t.newPatients);
+    const { need, unknown, checking } = formsCounts(t.newPatients);
     const lines: string[] = [];
-    if (need > 0)
+    if (checking > 0) lines.push("Checking forms…");
+    else if (need > 0)
       lines.push(`${need} still ${need === 1 ? "needs" : "need"} forms`);
     else if (unknown === 0) lines.push("All forms complete");
     if (unknown > 0) lines.push(`${unknown} could not be checked`);
@@ -476,6 +506,15 @@ export function glanceTiles(reply: BriefReply): GlanceTile[] {
   let insurance: GlanceTile;
   if (t === null) {
     insurance = tile("insurance", "Without insurance on file", null, []);
+  } else if (t.insurance.checking) {
+    // No number until the look-ups answer: a 0 here would be an all-clear.
+    insurance = {
+      key: "insurance",
+      name: "Without insurance on file",
+      value: "—",
+      zero: true,
+      lines: ["Checking…"],
+    };
   } else {
     const { total, none, unknown } = t.insurance;
     const lines: string[] = [];

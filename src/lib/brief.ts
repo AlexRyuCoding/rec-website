@@ -357,7 +357,9 @@ export type FormsAnswer =
   | { status: "complete" }
   | { status: "missing"; forms: string[] }
   | { status: "none_sent" }
-  | { status: "unknown" };
+  | { status: "unknown" }
+  // Only in the first stage of a reply, while the look-up runs.
+  | { status: "checking" };
 
 // Whether a patient's forms are filled in. Receipt requests are left out
 // first: they belong to herbal orders, not to a new patient's paperwork.

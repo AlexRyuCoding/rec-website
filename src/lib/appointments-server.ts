@@ -45,6 +45,9 @@ export interface AppointmentsReply {
   fetchedAt: string;
   // false = the day had more sessions than were read.
   complete: boolean;
+  // Only on the first stage of a reply: the insurance look-ups are still
+  // running (those rows say "checking").
+  checking?: true;
   cancelled: number;
   rows: AppointmentRow[];
 }
@@ -97,6 +100,9 @@ export async function loadAppointments(
     fetchDay?: typeof fetchDaySessionItems;
     fetchRecord?: (pbClientId: string) => Promise<unknown>;
     memo?: InsuranceMemo;
+    // Called with the list before the insurance look-ups run, when there
+    // are any to run: the page shows it while they do.
+    onList?: (reply: AppointmentsReply) => void;
   } = {}
 ): Promise<{ reply: AppointmentsReply; patientIds: string[] }> {
   const fetchDay = deps.fetchDay ?? fetchDaySessionItems;
@@ -142,15 +148,26 @@ export async function loadAppointments(
     fetchRecord,
     deps.memo
   );
+  const base = {
+    day,
+    today,
+    fetchedAt: new Date(nowMs).toISOString(),
+    complete: fetched.complete,
+    cancelled,
+  };
+  if (jobs.length > 0 && deps.onList) {
+    const checking = new Set(insuranceIds.filter((id) => !insurance.has(id)));
+    deps.onList({
+      ...base,
+      checking: true,
+      rows: appointmentRows(appointments, patients, insurance, checking),
+    });
+  }
   await runLookups(jobs);
 
   return {
     reply: {
-      day,
-      today,
-      fetchedAt: new Date(nowMs).toISOString(),
-      complete: fetched.complete,
-      cancelled,
+      ...base,
       rows: appointmentRows(appointments, patients, insurance),
     },
     patientIds: [...new Set(patients.map((p) => p.id))],

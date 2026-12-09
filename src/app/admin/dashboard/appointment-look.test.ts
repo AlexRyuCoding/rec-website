@@ -86,6 +86,13 @@ describe("insuranceLook", () => {
       label: "Could not check",
     });
   });
+
+  it("a look-up still running is plain words, never the warning", () => {
+    expect(insuranceLook("checking")).toEqual({
+      look: null,
+      label: "Checking…",
+    });
+  });
 });
 
 describe("summaryLine", () => {
@@ -102,6 +109,14 @@ describe("summaryLine", () => {
     expect(summaryLine({ rows: rows(1), cancelled: 0 })).toBe("1 appointment");
     expect(summaryLine({ rows: rows(3), cancelled: 1 })).toBe(
       "3 appointments · 1 cancelled is not shown"
+    );
+  });
+
+  it("says insurance is still being checked", () => {
+    expect(
+      summaryLine({ rows: [row("checking"), row("none", "s2")], cancelled: 0 })
+    ).toBe(
+      "2 appointments · 1 without insurance on file · checking insurance…"
     );
   });
 

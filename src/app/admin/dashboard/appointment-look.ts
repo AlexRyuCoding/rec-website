@@ -51,7 +51,12 @@ export function insuranceLook(status: InsuranceStatus): {
   }
   return {
     look: null,
-    label: status === "on_file" ? "On file" : "Could not check",
+    label:
+      status === "on_file"
+        ? "On file"
+        : status === "checking"
+          ? "Checking…"
+          : "Could not check",
   };
 }
 
@@ -69,6 +74,8 @@ export function summaryLine(
   ];
   const none = rows.filter((r) => r.insurance?.status === "none").length;
   if (none > 0) parts.push(`${none} without insurance on file`);
+  if (rows.some((r) => r.insurance?.status === "checking"))
+    parts.push("checking insurance…");
   if (cancelled > 0) {
     parts.push(
       `${cancelled} cancelled ${cancelled === 1 ? "is" : "are"} not shown`

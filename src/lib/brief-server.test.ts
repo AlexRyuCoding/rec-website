@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createInsuranceMemo } from "./appointments-server";
-import { createBriefMemo, loadBrief } from "./brief-server";
+import { createBriefMemo, loadBrief, type BriefReply } from "./brief-server";
 import {
   fetchClientRecord,
   fetchFormRequestItems,
@@ -262,6 +262,42 @@ describe("loadBrief", () => {
       fetchForms: forms({ "pb-1": [request("Intake", true)] }),
     });
     expect(reply.today!.newPatients.map((p) => p.id)).toEqual(["early"]);
+  });
+
+  it("hands over the brief first, forms and insurance still checking, no receipt yet", async () => {
+    const db = fakeSupabase({ patients: [1, 2].map(patient) });
+    const first: BriefReply[] = [];
+    const { reply } = await loadBrief(db.client, NOW, {
+      ...base(),
+      fetchDay: list([
+        session("s1", "pb-1", "09:00", INS_INITIAL),
+        session("s2", "pb-2", "10:00", INS_FOLLOW),
+      ]),
+      fetchTasks: list([task("t1", "pb-2")]),
+      fetchForms: forms({
+        "pb-1": [request("Intake", true)],
+        "pb-2": [receipt(true)],
+      }),
+      fetchRecord: async () => withNone,
+      onPartial: (r) => first.push(structuredClone(r)),
+    });
+    expect(first).toHaveLength(1);
+    expect(first[0].checking).toBe(true);
+    expect(first[0].today!.newPatients[0].forms).toEqual({
+      status: "checking",
+    });
+    expect(first[0].today!.insurance).toEqual({
+      total: 2,
+      none: 0,
+      unknown: 0,
+      checking: 2,
+    });
+    expect(first[0].herbal!.orders[0].receiptSigned).toBe(false);
+
+    expect(reply.checking).toBeUndefined();
+    expect(reply.today!.newPatients[0].forms).toEqual({ status: "complete" });
+    expect(reply.today!.insurance).toEqual({ total: 2, none: 2, unknown: 0 });
+    expect(reply.herbal!.orders[0].receiptSigned).toBe(true);
   });
 
   it("a new patient who also has a herbal order is asked about once", async () => {
