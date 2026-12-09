@@ -194,6 +194,54 @@ html[data-staff-theme="dark"] .staff-backdrop-dark,
     var(--ui-lift-1);
 }
 
+/* The Daily Brief's sections. The edge colour is IDENTITY, which section
+   it is, never status: no section is "good" or "bad" by its colour. */
+.ui-section-edge {
+  box-shadow:
+    inset 0 3px 0 var(--edge),
+    var(--ui-lift-2);
+}
+.ui-edge-complete {
+  --edge: var(--ui-st-complete);
+}
+.ui-edge-doctor {
+  --edge: var(--ui-st-doctor);
+}
+.ui-edge-called {
+  --edge: var(--ui-st-called);
+}
+.ui-edge-waiting {
+  --edge: var(--ui-st-waiting);
+}
+.ui-edge-in-use {
+  --edge: var(--ui-st-in-use);
+}
+.ui-edge-next {
+  --edge: var(--ui-st-next);
+}
+/* A fold that opens and closes (an order's details): the row grows from
+   0fr to 1fr. Hidden folds are also out of the tab order. */
+.ui-fold {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    grid-template-rows 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 200ms ease,
+    visibility 0s linear 260ms;
+}
+.ui-fold[data-open] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  visibility: visible;
+  transition-delay: 0s;
+}
+.ui-fold > div {
+  overflow: hidden;
+  min-height: 0;
+}
+
 @keyframes ui-rise {
   from {
     opacity: 0;
@@ -289,6 +337,9 @@ html.staff-theming * {
   }
   .ui-enter {
     animation: ui-fade 160ms ease-out;
+  }
+  .ui-fold {
+    transition: opacity 160ms ease;
   }
   html.staff-theming,
   html.staff-theming * {

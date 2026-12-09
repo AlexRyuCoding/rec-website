@@ -1,0 +1,553 @@
+import { describe, expect, it } from "vitest";
+import type { BriefReply } from "@/lib/brief-server";
+import type { FormsAnswer, HerbalOrder, VisitFlag } from "@/lib/brief";
+import type { Goal } from "@/lib/brief-goals-server";
+import {
+  REFRESH_MS,
+  REFRESH_REST_MS,
+  SECTION_LOOK,
+  dueLook,
+  formsLook,
+  glanceTiles,
+  goalChangedLine,
+  herbalSummary,
+  newPatientsSummary,
+  orderTags,
+  visitLook,
+  visitsSummary,
+  type SectionKey,
+} from "./brief-look";
+
+const flag = (
+  scope: VisitFlag["scope"],
+  kind: VisitFlag["kind"],
+  used: number,
+  approved: number
+): VisitFlag => ({ scope, kind, used, approved });
+
+const order = (over: Partial<HerbalOrder> = {}): HerbalOrder => ({
+  id: "t1",
+  patientId: null,
+  pbClientId: null,
+  name: "Ann L.",
+  note: null,
+  due: "2026-12-07",
+  dueInDays: 0,
+  owesCents: null,
+  receiptSigned: false,
+  ...over,
+});
+
+const forms = (status: FormsAnswer["status"]): { forms: FormsAnswer } => ({
+  forms:
+    status === "missing"
+      ? { status, forms: ["Intake"] }
+      : ({ status } as FormsAnswer),
+});
+
+describe("SECTION_LOOK", () => {
+  it("pins the table", () => {
+    expect(SECTION_LOOK.goals).toEqual({
+      emoji: "🎯",
+      title: "Goals",
+      tint: "bg-ui-st-complete-bg",
+      edge: "ui-edge-complete",
+    });
+    expect(SECTION_LOOK.glance).toMatchObject({
+      emoji: "📅",
+      title: "Today at a glance",
+      tint: "bg-ui-st-doctor-bg",
+      edge: "ui-edge-doctor",
+    });
+    expect(SECTION_LOOK.newPatients).toMatchObject({
+      emoji: "👋",
+      title: "New patients",
+      tint: "bg-ui-st-called-bg",
+      edge: "ui-edge-called",
+    });
+    expect(SECTION_LOOK.visits).toMatchObject({
+      emoji: "⏳",
+      title: "Approved visits running out",
+      tint: "bg-ui-st-waiting-bg",
+      edge: "ui-edge-waiting",
+    });
+    expect(SECTION_LOOK.herbal).toMatchObject({
+      emoji: "🌿",
+      title: "Herbal orders",
+      tint: "bg-ui-st-in-use-bg",
+      edge: "ui-edge-in-use",
+    });
+    expect(SECTION_LOOK.insurance).toMatchObject({
+      emoji: "🏥",
+      title: "Without insurance on file",
+      tint: "bg-ui-st-next-bg",
+      edge: "ui-edge-next",
+    });
+  });
+  it("has six different tints, edges and emoji", () => {
+    const all = Object.values(SECTION_LOOK);
+    expect(all).toHaveLength(6);
+    for (const k of ["tint", "edge", "emoji"] as const) {
+      expect(new Set(all.map((s) => s[k])).size).toBe(6);
+    }
+  });
+});
+
+describe("formsLook", () => {
+  it("complete", () => {
+    expect(formsLook({ status: "complete" })).toEqual({
+      look: { tone: "finished", mark: "check" },
+      label: "Forms complete",
+    });
+  });
+  it("missing", () => {
+    expect(formsLook({ status: "missing", forms: ["x"] })).toEqual({
+      look: { tone: "open", mark: "alert" },
+      label: "Forms missing",
+    });
+  });
+  it("none sent", () => {
+    expect(formsLook({ status: "none_sent" })).toEqual({
+      look: { tone: "open", mark: "alert" },
+      label: "No forms sent",
+    });
+  });
+  it("unknown is plain text, never a pill", () => {
+    expect(formsLook({ status: "unknown" })).toEqual({
+      look: null,
+      label: "Forms: could not check",
+    });
+  });
+});
+
+describe("visitLook", () => {
+  const cases: [VisitFlag, string, string, string][] = [
+    [
+      flag("approval", "last", 12, 12),
+      "open",
+      "alert",
+      "Last approved visit · 12 of 12",
+    ],
+    [
+      flag("approval", "one_left", 4, 5),
+      "waiting",
+      "dot",
+      "One visit left · 4 of 5",
+    ],
+    [
+      flag("approval", "over", 6, 5),
+      "open",
+      "alert",
+      "Over the approved count · 6 of 5",
+    ],
+    [
+      flag("year", "last", 24, 24),
+      "open",
+      "alert",
+      "Last visit of the year · 24 of 24",
+    ],
+    [
+      flag("year", "one_left", 23, 24),
+      "waiting",
+      "dot",
+      "One visit left in the year · 23 of 24",
+    ],
+    [
+      flag("year", "over", 25, 24),
+      "open",
+      "alert",
+      "Over the year's count · 25 of 24",
+    ],
+    [
+      flag("month", "last", 2, 2),
+      "open",
+      "alert",
+      "Last visit of the month · 2 of 2",
+    ],
+    [
+      flag("month", "over", 3, 2),
+      "open",
+      "alert",
+      "Over the month's count · 3 of 2",
+    ],
+  ];
+  it.each(cases)("%j", (f, tone, mark, label) => {
+    expect(visitLook(f)).toEqual({ look: { tone, mark }, label });
+  });
+  it("only the warnings are open + alert", () => {
+    for (const [f, tone] of cases) {
+      const l = visitLook(f).look;
+      expect(l.tone === "open" && l.mark === "alert").toBe(tone === "open");
+    }
+    expect(formsLook({ status: "complete" }).look).not.toEqual({
+      tone: "open",
+      mark: "alert",
+    });
+  });
+});
+
+describe("dueLook", () => {
+  it("overdue", () => {
+    expect(dueLook({ due: "2026-12-04", dueInDays: -3 })).toEqual({
+      main: "Overdue",
+      sub: "was due Fri, Dec 4",
+      tone: "late",
+    });
+  });
+  it("today", () => {
+    expect(dueLook({ due: "2026-12-07", dueInDays: 0 })).toEqual({
+      main: "Due today",
+      sub: "Mon, Dec 7",
+      tone: "today",
+    });
+  });
+  it("tomorrow", () => {
+    expect(dueLook({ due: "2026-12-08", dueInDays: 1 })).toEqual({
+      main: "Tue, Dec 8",
+      sub: "tomorrow",
+      tone: "plain",
+    });
+  });
+  it("later", () => {
+    expect(dueLook({ due: "2026-12-09", dueInDays: 2 })).toEqual({
+      main: "Wed, Dec 9",
+      sub: "in 2 days",
+      tone: "plain",
+    });
+  });
+  it("none", () => {
+    expect(dueLook({ due: null, dueInDays: null })).toEqual({
+      main: "No due date",
+      sub: "none found in the note",
+      tone: "plain",
+    });
+  });
+});
+
+describe("orderTags", () => {
+  it("owes and receipt", () => {
+    expect(orderTags(order({ owesCents: 12000, receiptSigned: true }))).toEqual(
+      [
+        { look: { tone: "waiting", mark: "dot" }, label: "Owes $120" },
+        { look: { tone: "finished", mark: "check" }, label: "Receipt signed" },
+      ]
+    );
+  });
+  it("neither", () => {
+    expect(orderTags(order())).toEqual([]);
+  });
+  it("only a receipt", () => {
+    expect(orderTags(order({ receiptSigned: true }))).toHaveLength(1);
+  });
+});
+
+describe("goalChangedLine", () => {
+  // 2026-12-08 07:45 in Los Angeles (UTC-8)
+  const now = Date.parse("2026-12-08T15:45:00Z");
+  const goal = (over: Partial<Goal>): Goal => ({
+    period: "week",
+    text: "x",
+    updatedAt: null,
+    stale: false,
+    ...over,
+  });
+  it("never changed", () => {
+    expect(goalChangedLine(goal({}), now)).toBe("");
+  });
+  it("changed today", () => {
+    expect(
+      goalChangedLine(goal({ updatedAt: "2026-12-08T15:31:00Z" }), now)
+    ).toBe("Changed today, 7:31 am");
+  });
+  it("changed earlier", () => {
+    expect(
+      goalChangedLine(goal({ updatedAt: "2026-12-01T20:00:00Z" }), now)
+    ).toBe("Changed Tue, Dec 1");
+  });
+  it("stale, by period", () => {
+    const u = "2026-12-01T20:00:00Z";
+    expect(
+      goalChangedLine(goal({ updatedAt: u, stale: true, period: "month" }), now)
+    ).toBe("Changed Tue, Dec 1 · not changed this month");
+    expect(
+      goalChangedLine(goal({ updatedAt: u, stale: true, period: "week" }), now)
+    ).toBe("Changed Tue, Dec 1 · not changed this week");
+    expect(
+      goalChangedLine(goal({ updatedAt: u, stale: true, period: "day" }), now)
+    ).toBe("Changed Tue, Dec 1 · not changed today");
+  });
+  it("uses the clinic's day when the server is in UTC late in the evening", () => {
+    // 2026-12-09 03:30 UTC = Dec 8, 7:30 pm in Los Angeles
+    const late = Date.parse("2026-12-09T03:30:00Z");
+    expect(
+      goalChangedLine(goal({ updatedAt: "2026-12-09T03:00:00Z" }), late)
+    ).toBe("Changed today, 7:00 pm");
+    expect(
+      goalChangedLine(
+        goal({ updatedAt: "2026-12-09T03:00:00Z" }),
+        late + 6 * 3600_000
+      )
+    ).toBe("Changed Tue, Dec 8");
+  });
+});
+
+describe("summaries", () => {
+  it("new patients", () => {
+    expect(newPatientsSummary([])).toBe("");
+    expect(
+      newPatientsSummary([
+        forms("missing"),
+        forms("none_sent"),
+        forms("complete"),
+      ])
+    ).toBe("3 today · 2 still need forms");
+    expect(
+      newPatientsSummary([
+        forms("missing"),
+        forms("complete"),
+        forms("complete"),
+      ])
+    ).toBe("3 today · 1 still needs forms");
+    expect(
+      newPatientsSummary([
+        forms("complete"),
+        forms("complete"),
+        forms("complete"),
+      ])
+    ).toBe("3 today · all forms complete");
+    expect(newPatientsSummary([forms("missing"), forms("unknown")])).toBe(
+      "2 today · 1 still needs forms · 1 could not be checked"
+    );
+    expect(
+      newPatientsSummary([
+        forms("unknown"),
+        forms("complete"),
+        forms("unknown"),
+      ])
+    ).toBe("3 today · 2 could not be checked");
+  });
+  it("visits count each row once", () => {
+    expect(visitsSummary([])).toBe("");
+    const rows = [
+      { flags: [flag("approval", "last", 5, 5), flag("year", "over", 25, 24)] },
+      { flags: [flag("month", "over", 3, 2)] },
+      { flags: [flag("approval", "one_left", 4, 5)] },
+    ];
+    expect(visitsSummary(rows)).toBe(
+      "2 on a last visit · 1 with one visit left"
+    );
+    expect(visitsSummary([rows[0]])).toBe("1 on a last visit");
+    expect(visitsSummary([rows[2], rows[2]])).toBe("2 with one visit left");
+  });
+  it("herbal", () => {
+    expect(herbalSummary([])).toBe("");
+    const orders = [
+      order({ dueInDays: -2, owesCents: 100 }),
+      order({ dueInDays: 0, owesCents: 500 }),
+      order({ dueInDays: 3 }),
+      order({ dueInDays: null }),
+      order({ dueInDays: 1 }),
+    ];
+    expect(herbalSummary(orders)).toBe(
+      "5 open · 1 overdue · 1 due today · 2 owe"
+    );
+    expect(herbalSummary([order({ dueInDays: 4 })])).toBe("1 open");
+  });
+});
+
+const person = {
+  id: "a",
+  at: "2026-12-08T17:30:00Z",
+  patientId: null,
+  name: "A B.",
+  service: null,
+  practitioner: null,
+};
+
+function reply(
+  over: Partial<NonNullable<BriefReply["today"]>> = {},
+  herbal: BriefReply["herbal"] = { orders: [], complete: true }
+): BriefReply {
+  return {
+    day: "2026-12-08",
+    fetchedAt: "2026-12-08T15:00:00Z",
+    today: {
+      glance: { count: 0, firstAt: null, lastAt: null, byPractitioner: [] },
+      cancelled: 0,
+      complete: true,
+      newPatients: [],
+      visits: [],
+      insurance: { none: 0, unknown: 0 },
+      ...over,
+    },
+    herbal,
+  };
+}
+
+describe("glanceTiles", () => {
+  it("is five tiles in order with names", () => {
+    const t = glanceTiles(reply());
+    expect(t.map((x) => x.key)).toEqual([
+      "glance",
+      "newPatients",
+      "visits",
+      "herbal",
+      "insurance",
+    ]);
+    expect(t.map((x) => x.name)).toEqual([
+      "Appointments",
+      "New patients",
+      "Approved visits running out",
+      "Herbal orders open",
+      "Without insurance on file",
+    ]);
+  });
+  it("an empty day is all zero", () => {
+    const t = glanceTiles(reply());
+    expect(t.every((x) => x.zero && x.value === "0")).toBe(true);
+    expect(t.map((x) => x.lines)).toEqual([
+      ["No appointments today"],
+      ["None today"],
+      ["None today"],
+      ["None open"],
+      ["All on file"],
+    ]);
+  });
+  it("a full reply", () => {
+    const t = glanceTiles(
+      reply(
+        {
+          glance: {
+            count: 18,
+            firstAt: "2026-12-08T16:30:00Z",
+            lastAt: "2026-12-09T01:15:00Z",
+            byPractitioner: [
+              { name: "Dr. Ryu", count: 11 },
+              { name: "Dr. Park", count: 7 },
+            ],
+          },
+          cancelled: 2,
+          newPatients: [
+            { ...person, forms: { status: "missing", forms: [] } },
+            { ...person, forms: { status: "none_sent" } },
+            { ...person, forms: { status: "unknown" } },
+          ],
+          visits: [
+            {
+              ...person,
+              flags: [flag("approval", "last", 5, 5)],
+              internalNotes: [],
+            },
+            {
+              ...person,
+              flags: [flag("approval", "one_left", 4, 5)],
+              internalNotes: [],
+            },
+          ],
+          insurance: { none: 1, unknown: 2 },
+        },
+        {
+          complete: true,
+          orders: [
+            order({ dueInDays: -1, owesCents: 100 }),
+            order({ dueInDays: 0, owesCents: 100 }),
+            order({ dueInDays: 5 }),
+          ],
+        }
+      )
+    );
+    expect(t[0]).toMatchObject({
+      value: "18",
+      zero: false,
+      lines: [
+        "8:30 am to 5:15 pm",
+        "Dr. Ryu 11 · Dr. Park 7",
+        "2 cancelled, not counted",
+      ],
+    });
+    expect(t[1]).toMatchObject({
+      value: "3",
+      lines: ["2 still need forms", "1 could not be checked"],
+    });
+    expect(t[2]).toMatchObject({
+      value: "2",
+      lines: ["1 on a last visit", "1 with one visit left"],
+    });
+    expect(t[3]).toMatchObject({
+      value: "3",
+      lines: ["1 overdue · 1 due today", "2 owe a balance"],
+    });
+    expect(t[4]).toMatchObject({
+      value: "1",
+      link: "appointments",
+      lines: ["See it in Appointments", "2 could not be checked"],
+    });
+    expect(t[0].link).toBeUndefined();
+  });
+  it("singular forms and the small variants", () => {
+    const t = glanceTiles(
+      reply({
+        glance: {
+          count: 1,
+          firstAt: "2026-12-08T16:30:00Z",
+          lastAt: "2026-12-08T16:30:00Z",
+          byPractitioner: [],
+        },
+        cancelled: 0,
+        newPatients: [{ ...person, forms: { status: "missing", forms: [] } }],
+        insurance: { none: 0, unknown: 1 },
+      })
+    );
+    expect(t[0].lines).toEqual(["8:30 am", "None cancelled"]);
+    expect(t[1].lines).toEqual(["1 still needs forms"]);
+    expect(t[4].lines).toEqual(["1 could not be checked"]);
+    expect(t[4].link).toBeUndefined();
+    const u = glanceTiles(
+      reply({ newPatients: [{ ...person, forms: { status: "unknown" } }] })
+    );
+    expect(u[1].lines).toEqual(["1 could not be checked"]);
+    const c = glanceTiles(
+      reply({ newPatients: [{ ...person, forms: { status: "complete" } }] })
+    );
+    expect(c[1].lines).toEqual(["All forms complete"]);
+    const h = glanceTiles(
+      reply({}, { complete: true, orders: [order({ dueInDays: 3 })] })
+    );
+    expect(h[3]).toMatchObject({ value: "1", zero: false, lines: [] });
+  });
+  it("today null", () => {
+    const t = glanceTiles({
+      ...reply(),
+      today: null,
+      herbal: { orders: [order()], complete: true },
+    });
+    for (const i of [0, 1, 2, 4]) {
+      expect(t[i]).toMatchObject({
+        value: "—",
+        zero: true,
+        lines: ["Could not be loaded"],
+      });
+    }
+    expect(t[3].value).toBe("1");
+  });
+  it("herbal null", () => {
+    const t = glanceTiles({ ...reply(), herbal: null });
+    expect(t[3]).toMatchObject({
+      value: "—",
+      zero: true,
+      lines: ["Could not be loaded"],
+    });
+    expect(t[0].value).toBe("0");
+  });
+  it("keys are section keys", () => {
+    const keys: SectionKey[] = glanceTiles(reply()).map((x) => x.key);
+    expect(keys).toHaveLength(5);
+  });
+});
+
+describe("refresh", () => {
+  it("is every 15 minutes, resting 30 seconds", () => {
+    expect(REFRESH_MS).toBe(900_000);
+    expect(REFRESH_REST_MS).toBe(30_000);
+  });
+});
