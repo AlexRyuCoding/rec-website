@@ -5,12 +5,15 @@ import type { NowPlaying } from "@/lib/music";
 import MusicBar from "./music/MusicBar";
 import { Appear, motionVars, ROW_OUT_MS, Swap, useLingering } from "./motion";
 import { CLINIC_TZ } from "@/lib/clinic-time";
+import { doctorColorClasses } from "@/lib/room-status";
 
 export interface Call {
   id: string;
   displayName: string;
   roomName: string;
   calledAt: string;
+  // The room's doctor: "Dr. First L." and their roster colour; null = none.
+  doctor: { label: string; color: string | null } | null;
 }
 
 export type BoardPhase =
@@ -203,8 +206,21 @@ export default function CallBoard({
                               className="tv-glow pointer-events-none absolute inset-x-0 inset-y-[0.12em] rounded-[0.32em] bg-gold/25"
                             />
                           )}
-                          <span className="relative min-w-0 truncate font-serif leading-tight">
-                            {call.displayName}
+                          <span className="relative flex min-w-0 items-center gap-[1.5vw]">
+                            <span className="min-w-0 truncate font-serif leading-tight">
+                              {call.displayName}
+                            </span>
+                            {/* The board's own pill colours. Half the row's
+                                size: 5.5vh at full size, like everything
+                                patients read. The colour fades if staff
+                                change the room's doctor mid-call. */}
+                            {call.doctor && (
+                              <span
+                                className={`shrink-0 whitespace-nowrap rounded-full px-[0.7em] py-[0.15em] font-sans text-[0.5em] font-semibold leading-tight transition-colors duration-500 ${doctorColorClasses(call.doctor.color)}`}
+                              >
+                                {call.doctor.label}
+                              </span>
+                            )}
                           </span>
                           <span className="relative flex shrink-0 items-center gap-[2vw] font-serif leading-tight text-gold">
                             <ArrowRight

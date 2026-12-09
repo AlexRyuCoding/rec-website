@@ -166,8 +166,19 @@ export default function ScreensPanel() {
         </h2>
         {/* A plain link (full page load), not next/link: the waiting-room
             page has its own content-security policy for the music
-            players, and an in-app navigation would keep this page's. */}
-        <a href="/waiting-room" className={buttonClass({ size: "sm" })}>
+            players, and an in-app navigation would keep this page's.
+            Opens its own window (one, reused on the next press) so it can
+            be cast or dragged to the TV while the dashboard stays put. */}
+        <a
+          href="/waiting-room"
+          target="waiting-room"
+          onClick={(e) => {
+            if (window.open("/waiting-room", "waiting-room", "popup")) {
+              e.preventDefault();
+            }
+          }}
+          className={buttonClass({ size: "sm" })}
+        >
           Open waiting-room screen
         </a>
       </div>

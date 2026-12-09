@@ -6,11 +6,13 @@ import { authorizeDisplay, displayCookieOptions } from "@/lib/display-server";
 import { CALL_DISPLAY_MS, displayName } from "@/lib/patient-flow";
 import { loadActiveVisits } from "@/lib/visits-server";
 import { loadMusicRow, tvMusicFromRow } from "@/lib/music-server";
+import { doctorTvLabel } from "@/lib/room-status";
 
 export const dynamic = "force-dynamic";
 
 // The only data the waiting-room screen can read: who is being called to
-// which room right now, as "First L." + room name. Allowed for a paired
+// which room right now, as "First L." + room name + that room's doctor
+// ("Dr. First L." and their roster colour). Allowed for a paired
 // screen (device cookie) or a signed-in staff member previewing it.
 //
 // A call is shown from the moment the patient is called until the room's
@@ -54,6 +56,8 @@ export async function GET(req: NextRequest) {
     displayName: string;
     roomName: string;
     calledAt: string;
+    // The room's doctor as "Dr. First L." + roster colour; null = none.
+    doctor: { label: string; color: string | null } | null;
   }[];
   try {
     const visits = (await loadActiveVisits(supabase, nowMs)).filter(
@@ -63,23 +67,44 @@ export async function GET(req: NextRequest) {
         v.seen_at === null &&
         nowMs - Date.parse(v.called_at) < CALL_DISPLAY_MS
     );
-    const roomNames = new Map<string, string>();
+    const rooms = new Map<
+      string,
+      { name: string; doctor_name: string | null }
+    >();
+    const doctorColors = new Map<string, string | null>();
     if (visits.length > 0) {
-      const { data: rooms, error } = await supabase
-        .from("rooms")
-        .select("id, name")
-        .in("id", [...new Set(visits.map((v) => v.room_id!))]);
-      if (error) throw new Error("rooms fetch failed");
-      for (const room of rooms ?? []) roomNames.set(room.id, room.name);
+      const [roomsResult, doctorsResult] = await Promise.all([
+        supabase
+          .from("rooms")
+          .select("id, name, doctor_name")
+          .in("id", [...new Set(visits.map((v) => v.room_id!))]),
+        supabase.from("doctors").select("name, color"),
+      ]);
+      if (roomsResult.error) throw new Error("rooms fetch failed");
+      for (const room of roomsResult.data ?? []) rooms.set(room.id, room);
+      // Colour only: a roster that cannot be read greys the pill, never
+      // holds up a call.
+      for (const d of doctorsResult.data ?? [])
+        doctorColors.set(d.name, d.color);
     }
     calls = visits
-      .filter((v) => roomNames.has(v.room_id!))
-      .map((v) => ({
-        id: v.id,
-        displayName: displayName(v.patients?.first_name, v.patients?.last_name),
-        roomName: roomNames.get(v.room_id!)!,
-        calledAt: v.called_at!,
-      }))
+      .filter((v) => rooms.has(v.room_id!))
+      .map((v) => {
+        const room = rooms.get(v.room_id!)!;
+        const label = doctorTvLabel(room.doctor_name);
+        return {
+          id: v.id,
+          displayName: displayName(
+            v.patients?.first_name,
+            v.patients?.last_name
+          ),
+          roomName: room.name,
+          calledAt: v.called_at!,
+          doctor: label
+            ? { label, color: doctorColors.get(room.doctor_name!) ?? null }
+            : null,
+        };
+      })
       .sort((a, b) => Date.parse(b.calledAt) - Date.parse(a.calledAt));
   } catch {
     return NextResponse.json(
