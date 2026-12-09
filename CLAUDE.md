@@ -225,6 +225,10 @@ merge on a day the clinic is closed, or after hours.
 - /api/admin/brief/goals — GET the three goals (month, week, day); PUT
   {period, text} sets or clears one. Dashboard only; no-store; not
   written to the audit log (no patient information)
+- /api/admin/brief/print — POST {day, patientIds} as the brief is about
+  to print: writes a brief_print row to the audit log, every time (see
+  "Daily Brief", "On paper"). Dashboard only; no-store; asks Practice
+  Better nothing
 - /api/admin/audit — GET the staff audit log, newest first, 100 a page
   (&before=<id>), optionally &action=, &staff=<email>, &patient=<uuid>
   (never a name — it would sit in request logs). no-store
@@ -341,11 +345,12 @@ merge on a day the clinic is closed, or after hours.
   the login page instead (`whenNotStaff`); one handler is open on
   purpose and listed in that test (the stale-tab notice, GET
   /api/admin/patients).
-- Migrations 0001–0024 are all applied: the migration job applies every
+- Migrations 0001–0025 are all applied: the migration job applies every
   migration not yet recorded, in order, and its log on 2026-12-07 showed
   only `applied 0023_audit_appointments_view.sql` (0001–0020 were applied
   on 2026-11-22); the owner confirmed it ran again for
-  0024_daily_brief.sql on 2026-12-08, after #96 was merged. The code
+  0024_daily_brief.sql on 2026-12-08, after #96 was merged, and for
+  0025_audit_brief_print.sql on 2026-12-09, after #98 was merged. The code
   carries no "this migration may not be applied
   yet" fallbacks: the last one, for 0021 (see "Patient room flow"), was
   removed in December 2026. A missing column or function is a database
@@ -691,7 +696,7 @@ asks for the front desk; a page that breaks every time must not flicker
 forever. After a reload the board's sounds are blocked until touched —
 the silent-board bar says so.
 
-## Daily Brief (migration 0024 — applied 2026-12-08)
+## Daily Brief (migrations 0024 and 0025 — applied 2026-12-08 and 2026-12-09)
 
 Dashboard → Daily Brief (src/app/admin/dashboard/BriefPanel.tsx).
 Design: docs/superpowers/specs/2026-12-07-daily-brief-design.md (the
@@ -996,6 +1001,128 @@ anyone on a last visit) before it is relied on.
   not regress: loading either unseen would write a "viewed" row to the
   audit log for a list nobody looked at). Patients is still mounted
   from the start.
+- On paper: the Print button. Asked for by the owner on 2026-12-09,
+  before #97 was merged: "add a print button to print this brief out for
+  staff to see. Print in a newspaper format. Something easy to view for
+  staff. Consider that older tech illiterate staff / doctors will be
+  viewing this printout." Design: the addendum "a printed brief" at the
+  end of the design; the approved look is
+  docs/superpowers/specs/2026-12-08-daily-brief-print-mockup.html (made-up
+  patients). The paper is src/app/admin/dashboard/BriefPrint.tsx, its CSS
+  brief-print.css (every class `bp-…`).
+  - The owner's decisions: laid out like the front page of a newspaper;
+    in colour ("If we need it to be black and white, we can print it
+    that way"); each section stays together on one page; the look of
+    the mockup, approved.
+  - What it is: a masthead — the clinic's name, "For staff only · shred
+    at the end of the day", "As of 7:42 am", "The Daily Brief" and the
+    date on a band ("Monday, December 7, 2026") — then the three goals
+    as the headlines ("No goal written." for an empty one; left off if
+    the goals could not be loaded), the five numbers in tinted boxes,
+    and New patients today, Approved visits running out and Herbal
+    orders, each list in two columns. US Letter, portrait. Large type
+    for readers not at home on a screen: names 14.5 pt, text 12.5 pt,
+    nothing under 9 pt.
+  - It prints what is on the screen at that moment and nothing else
+    (builder's call): the same people and the same words — labels, pill
+    words, summaries and empty lines come from brief-look.ts, never
+    worded a second time; a part kept from an earlier load says "From
+    7:42 am."; a part that could not be loaded says "Could not be
+    loaded. See the dashboard."; "Forms: could not check" stays plain
+    words, never a warning. It asks Practice Better nothing, makes no
+    file and stores nothing: the browser prints the open page. The time
+    on the paper is when its figures were read (asOfLine), not when the
+    button was pressed — that is what a reader needs (builder's call).
+    Herbal orders print with the task note open (paper cannot be
+    pressed) and an empty box to tick with a pen (builder's call).
+  - Always light, whatever theme the dashboard is in (builder's call:
+    paper is white). Its colours are LITERAL in brief-print.css — the
+    screen's section colours in their light-theme values, each beside
+    the name of the staff-theme.css variable it mirrors (change one,
+    change the other) — with `color-scheme: light` and
+    `print-color-adjust: exact` so the tints and the date band print.
+    Every status is its words AND a mark as well as a colour: "⚠" and
+    capitals for a warning ("⚠ FORMS MISSING"), "●" for something to
+    watch or due today ("● Owes $120"), "✓" for something done ("✓
+    Forms complete") — capitals by CSS, the words unchanged — so a
+    black-and-white print loses nothing but the colour (builder's call).
+    The look guard is not involved: `bp-` classes are plain CSS.
+  - The Print button sits beside Refresh (disabled until a brief is on
+    screen) and calls the browser's print.
+  - The paper exists only while the Daily Brief is the tab on show and
+    a brief is on screen (do not regress: printing any other tab must be
+    exactly what it was — no sheet, no page size, no audit row).
+    BriefPanel then puts `data-print="brief"` on `<html>` (and takes it
+    off when the tab is left or unmounted) and renders BriefPrint; every
+    print rule hangs off `html[data-print="brief"]` inside `@media
+    print`, and on a screen the sheet is `display: none`. What is not
+    paper carries `data-print-hide` (the dashboard's header and corner
+    kiosk link in page.tsx, the brief's screen content, the lock's
+    one-minute notice in DashboardLock.tsx); the photo goes by its class
+    (`.staff-backdrop`). The page size, margins and foot line are an
+    `@page` rule that BriefPrint renders itself (PAGE_RULE), not one in
+    the CSS file, which would apply it to every print.
+  - The masthead is a `<div>`, not a `<header>`: the site's
+    src/app/ui/globals.css hides every header and footer in print (for
+    the printed privacy notice).
+  - Sections never split (the owner's rule; do not regress). The top
+    block (masthead, goals, numbers) and each section are `break-inside:
+    avoid`: a section that does not fit in what is left of a page starts
+    on the next one, leaving white space behind it. No person or order
+    is cut in two, and a section's title and summary are kept with what
+    follows them (`break-after: avoid`). The two columns are two REAL
+    halves of the list (twoHalves in brief-look.ts, pure, tested), never
+    CSS columns (do not swap them in): with CSS columns the browser does
+    not know a section's true height when it keeps it on one page.
+    twoHalves makes the TALLER half as short as it can be, a tie going
+    to the left, by an estimate in
+    printed lines (a person 3 + forms listed or lines of notes; an order
+    3 + lines of its note, 1 for none). Its first rule — the shortest
+    run from the start weighing at least half — was replaced: it made
+    the left half always the taller and pushed an ordinary day (the
+    mockup's) onto a third page.
+  - A section longer than a page is cut into consecutive groups
+    (pageGroups, tested) of at most PRINT_GROUP_BUDGET (48 of those
+    lines, both halves of a page): a group closes before the item that
+    would take it over; an item heavier than that is a group by itself.
+    Each group is a block of its own, kept whole, with its own two
+    halves; every block after the first is headed "<the section's
+    title>, continued" in the section's colour. So a long list reads
+    straight on, page after page, instead of as the two halves of the
+    whole list. Only such a section may break, and only between its
+    blocks; a list within the budget is one group.
+  - Audit: every print writes a row, every time — action brief_print
+    ("Printed the daily brief"; detail = the day; patients = those named
+    in New patients, Approved visits and Herbal orders who are in our
+    table, printedPatientIds) — with recordStaffAction, not the
+    once-per-15-minutes one: the paper is what leaves the dashboard's
+    lock, like an export. It is sent from the window's `beforeprint`, so
+    the browser's own Print command is logged as well as the button; a
+    second `beforeprint` within 2 s (PRINT_ONCE_MS — the button followed
+    by the browser's command, a preview redrawn) writes nothing more, so
+    one print is one row. The request (POST /api/admin/brief/print,
+    `keepalive`) is not waited for and its failure, 401 or 423 is
+    ignored: the print is never held up or stopped by it (it fails open,
+    like the log). The route is a dashboardRoute (401; 423 when locked,
+    and then no row): 400 "Bad request" unless the day is the clinic's
+    today or yesterday (a brief left open past midnight) and the ids are
+    at most 300 UUIDs; each id is written once, lower-cased; 200 also
+    when the row could not be written. The ids come from the page, so
+    they are only as good as what the browser sent: the authoritative
+    record of who was SHOWN is the brief_view row the server wrote when
+    the brief was loaded.
+  - The foot of every page (builder's wording; the owner saw it in the
+    mockup): "This page names patients. Keep it at the front desk and
+    shred it at the end of the day." and "Page 1 of 2". It is page-margin
+    text, which Chrome prints and not every browser does; the masthead's
+    "For staff only · shred at the end of the day" carries the reminder
+    for the others. The section emoji print, as on the screen.
+  - Seen: walked in Chromium against a simulated server — the mockup's
+    own day prints on 2 pages; from the dark look the paper is the same;
+    another tab prints as before, with no audit request; one
+    `beforeprint` is one request. NOT seen: a real printer, printing
+    from Safari or an iPad (the page-margin foot above all), and a real
+    day printed by the owner.
 - The routes are dashboardRoutes (401, 423 when locked, no-store). GET
   /api/admin/brief: `day`, `fetchedAt`, `today` (null = sessions could
   not be read) and `herbal` (null = tasks could not be read) — both
@@ -1024,7 +1151,9 @@ anyone on a last visit) before it is relied on.
   (with or without an offset) is unverified; (6) the page's behaviours
   — the goal editor surviving a refresh, long notes wrapping, the fold —
   are held by a browser walk that is not in the repository (the project
-  has no component tests).
+  has no component tests); (7) the printed brief has been seen only as
+  Chromium's print output: not on a real printer, not from Safari or an
+  iPad, not of a real day (see "On paper").
 - What the gate found (the owner's two runs of the shape check,
   2026-12-08): G1 — the site's key sees the tasks; the Herbal Med tasks
   are the team's `consultant` tasks (7 open, team-shared), while the
@@ -1057,7 +1186,13 @@ anyone on a last visit) before it is relied on.
   BriefPanel.tsx and the `Brief*.tsx` pieces beside it (NoteBox and
   WRAP in BriefSection.tsx); Pill (admin/ui/StatusPill.tsx);
   `.ui-section-edge`, `.ui-edge-*` and `.ui-fold` in staff-theme.css;
-  supabase/migrations/0024_daily_brief.sql.
+  supabase/migrations/0024_daily_brief.sql. On paper: BriefPrint.tsx and
+  brief-print.css; twoHalves, pageGroups, PRINT_GROUP_BUDGET, asOfLine
+  and printedPatientIds in brief-look.ts; the print route
+  src/app/api/admin/brief/print/route.ts (src/lib/brief-print-route.test.ts);
+  `onGoals` in BriefGoals.tsx (the goals on screen, handed to the paper);
+  supabase/migrations/0025_audit_brief_print.sql (merged separately, as
+  #98).
 
 ## Dashboard check-ins
 
@@ -1472,7 +1607,7 @@ patient lands in the board's waiting list like any check-in.
 - The search stays on the dashboard, not on the rooms board: it shows
   full names and contact details, and the board is "First L." only.
 
-## Staff audit log (migrations 0015, 0016, 0019, 0022, 0023, 0024 — applied)
+## Staff audit log (migrations 0015, 0016, 0019, 0022, 0023, 0024, 0025 — applied)
 
 staff_audit_log: who signed in, and who did what with patient
 information, when, and to which patients — id, at, staff_email, action,
@@ -1495,6 +1630,7 @@ configuration through src/lib/signin-log.ts (see "Sign-in rows" below).
 | device_revoke (0019) | one was revoked | kind and name |
 | appointments_view (0023) | the Appointments list was shown | the day |
 | brief_view (0024) | the Daily Brief was shown | the day |
+| brief_print (0025) | the Daily Brief was printed | the day |
 | staff_signin (0022) | a staff member signed in with Google | — |
 | staff_signout (0022) | Sign out was pressed on the dashboard | — |
 | signin_refused (0022) | a Google account not on the staff list tried to sign in | "Not on the staff list" |
@@ -1532,6 +1668,9 @@ row, staff_email holds the address that TRIED — not a staff member's.
 - An EXPORT is written every time, one row per 500 check-ins exported.
   "Export CSV" always asks the server again (&export=1) even when the
   list on screen is complete: the file is what leaves the building.
+- A Daily Brief PRINT is written every time too ("Printed the daily
+  brief"): the paper leaves the dashboard's lock. See "Daily Brief", "On
+  paper".
 - Not logged, on purpose: sending patients to rooms, "Doctor in", timers
   (the board's ordinary work, dozens of times a day), anything the
   kiosk does (a patient acting for themselves), and a sign-in that
@@ -2098,6 +2237,9 @@ Input rules (do not regress these — each fixes a way presses were lost):
   pairing are recorded
   in staff_audit_log (who, when, which patients); patient names are never
   put in a request address
+- A printed Daily Brief names patients and leaves the dashboard's lock:
+  each print is written to staff_audit_log (brief_print), and the paper
+  says to keep it at the front desk and shred it at the end of the day
 - setup-pin PATCH refuses to overwrite an existing PIN (403) and enforces
   PIN uniqueness across patients
 - Failed PIN lookups rate limited durably in Supabase (fails closed)
