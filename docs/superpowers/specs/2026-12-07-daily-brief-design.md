@@ -219,7 +219,7 @@ Five tiles, each a large number, its name, and its breakdown:
 | --------------------------- | ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | Appointments                | today's sessions, cancelled ones left out      | first and last start time; per practitioner ("Dr. Ryu 11 · Dr. Park 7"); "2 cancelled, not counted" / "None cancelled" |
 | New patients                | section 4's rows                               | "2 still need forms" / "All forms complete" / "None today"                                                             |
-| Approved visits running out | section 5's rows                               | "1 on the last visit · 1 with one visit left" / "None today"                                                           |
+| Approved visits running out | section 5's rows                               | "1 on a last visit · 1 with one visit left" / "None today"                                                           |
 | Herbal orders open          | section 6's rows                               | "1 overdue · 1 due today" and "2 owe a balance" / "None open"                                                          |
 | Without insurance on file   | today's insurance appointments answered "none" | "See it in Appointments" (opens that tab) / "All on file"; plus "2 could not be checked" when so                       |
 
@@ -251,30 +251,51 @@ today is an Initial Visit."
 ### 5. Approved visits running out
 
 Read from the internal notes of today's appointments (each
-appointment's own notes, as on the Appointments tab). A count is the
-word "visit", then a number, "/" or "of", and a number: `Visit 4/5`,
-`visit 12 / 12`, `Visit #3 of 6`, anywhere in the note. An appointment's
-note only ever carries that appointment's own count, never a future
-visit's (the owner, 2026-12-08), so the rule does not need to be
-stricter than that. It is refused — no count found — when a slash and
-more digits follow (`Visit 12/10/2026` is a date), or when either number
-is 0. The newest note that holds a count is the one used.
+appointment's own notes, as on the Appointments tab). A note can carry
+up to three counts, each written as a number, "/" or "of", and a number
+(the owner's real notes, 2026-12-08: `Visit 1/5`, `Visit 8/8 *MNR`,
+`Annual 2/24 | Dec Visit 1/2`, `Annual Visit 9/20`, `Unlimited Visits`):
 
-| Shown                                                       | When                                                                    |
-| ----------------------------------------------------------- | ----------------------------------------------------------------------- |
-| pill **Last approved visit · 12 of 12** (warning outline)   | the two numbers are equal                                               |
-| pill **One visit left · 4 of 5** (amber)                    | the first is one less than the second                                   |
-| pill **Over the approved count · 6 of 5** (warning outline) | the first is larger (builder's call — the owner has not seen this case) |
-| not listed                                                  | anything else, including a note with no count                           |
+| Count        | Written                                                        | Example                             |
+| ------------ | -------------------------------------------------------------- | ----------------------------------- |
+| the approval | "Visit" and the count, with no month and no "Annual" before it | `Visit 4/5`, `Visit #3 of 6`        |
+| the year     | "Annual" or "Annual Visit" and the count                       | `Annual 23/24`, `Annual Visit 9/20` |
+| the month    | a month's name or short form, "Visit", and the count           | `Dec Visit 2/2`                     |
 
-Each row: time, full name, service · practitioner, the pill, and that
-appointment's internal notes in full in a box labelled "Internal note".
-Any service, not only insurance and worker's compensation: the count is
-what decides. Order: by time.
+Anywhere in the note: an appointment's note only ever carries that
+appointment's own counts, never a future visit's (the owner,
+2026-12-08). A count is refused when a slash and more digits follow
+(`Visit 12/10/2026` is a date) or when either number is 0. "Unlimited
+Visits" holds no count. The newest note that holds any count is the one
+used; from it, the first count of each kind.
 
-Empty: "Nobody today is on their last approved visit or the one before
-it." Foot line: "Read from the "Visit 4/5" count in today's internal
-notes. A note without a count is not listed."
+The pill says which limit it is, so staff know whether to rebook for
+next month or to ask for a new approval:
+
+| Count        | Last (warning outline)             | One left (amber)                    | Over (warning outline)           |
+| ------------ | ---------------------------------- | ----------------------------------- | -------------------------------- |
+| the approval | **Last approved visit · 8 of 8**   | **One visit left · 4 of 5**         | **Over the approved count · 6 of 5** |
+| the year     | **Last visit of the year · 24 of 24** | **One visit left in the year · 23 of 24** | **Over the year's count · 25 of 24** |
+| the month    | **Last visit of the month · 2 of 2** | not flagged                       | **Over the month's count · 3 of 2** |
+
+A month's count is not flagged at one left (builder's call): with two
+visits a month, every first visit of the month would carry a pill. A row
+may carry more than one pill (approval, year, month, in that order), and
+is listed when it has at least one.
+
+Each row: time, full name, service · practitioner, the pill or pills,
+and that appointment's internal notes in full in a box labelled
+"Internal note". Any service, not only insurance and worker's
+compensation: the count is what decides. Order: by time.
+
+The summary counts each row once: "2 on a last visit · 1 with one visit
+left" — a row with any warning pill is "on a last visit", otherwise
+"with one visit left".
+
+Empty: "Nobody today is on a last approved visit or the one before it."
+Foot line: "Read from the counts in today's internal notes — "Visit
+4/5", "Annual 23/24", "Dec Visit 2/2". A note without a count is not
+listed."
 
 ### 6. Herbal orders
 
@@ -465,6 +486,7 @@ the dashboard is locked, `no-store`.
 
 - The brief is the tab the dashboard opens on.
 - "Over the approved count" is flagged like the last visit.
+- A month's count is flagged on its last visit, not at one left.
 - Approved-visit counts are read on any service.
 - Weeks start on Monday for "not changed this week".
 - A receipt is credited only when the patient has one open order.
