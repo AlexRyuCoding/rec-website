@@ -144,6 +144,21 @@ describe("POST /api/admin/brief/print", () => {
     expect(auditRows()[0].detail).toBe(YESTERDAY);
   });
 
+  it("the day is the clinic's, not the server's: at 5 pm in the clinic, UTC is already tomorrow", async () => {
+    // 2026-12-10T01:00Z is Wednesday, Dec 9, 5:00 pm in Los Angeles.
+    vi.setSystemTime(Date.parse("2026-12-10T01:00:00Z"));
+    session.dashAt = Date.now();
+    expect((await print({ day: "2026-12-09", patientIds: [] })).status).toBe(
+      200
+    );
+    expect(auditRows()).toHaveLength(1);
+    expect(auditRows()[0].detail).toBe("2026-12-09");
+    expect((await print({ day: "2026-12-10", patientIds: [] })).status).toBe(
+      400
+    );
+    expect(auditRows()).toHaveLength(1);
+  });
+
   it.each([
     ["missing", undefined],
     ["a string", ID_A],
@@ -188,6 +203,9 @@ describe("POST /api/admin/brief/print", () => {
     const text = JSON.stringify(logCalls());
     expect(text).not.toContain(ID_A);
     expect(text).not.toContain("desk@example.com");
+    // The failure IS logged (so the loop below checks something) — as the
+    // fixed line alone.
+    expect(logCalls().length).toBeGreaterThan(0);
     for (const call of logCalls()) {
       expect(call[1]).toBe("audit log write failed:");
     }
