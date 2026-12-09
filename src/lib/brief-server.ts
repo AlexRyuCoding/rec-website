@@ -20,6 +20,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   isInsuranceService,
   parsePbAppointments,
+  shownName,
   type DayAppointment,
   type KnownPatient,
 } from "./appointments";
@@ -112,8 +113,6 @@ function remember(set: Set<string>, id: string) {
   set.add(id);
 }
 
-const NO_NAME = "Name not available";
-
 export async function loadBrief(
   supabase: SupabaseClient,
   nowMs: number,
@@ -199,14 +198,11 @@ export async function loadBrief(
   );
   const personOf = (a: DayAppointment): BriefPerson => {
     const ours = byPbId.get(a.pbClientId ?? "");
-    const ourName = ours
-      ? `${ours.first_name ?? ""} ${ours.last_name ?? ""}`.trim()
-      : "";
     return {
       id: a.id,
       at: a.at,
       patientId: ours?.id ?? null,
-      name: ourName || a.pbName || NO_NAME,
+      name: shownName(ours, a.pbName),
       service: a.service,
       practitioner: a.practitioner,
     };

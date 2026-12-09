@@ -287,6 +287,20 @@ export interface KnownPatient {
   pb_client_id: string | null;
 }
 
+// The name a row shows — the Appointments tab's, the brief's people and its
+// herbal orders: our patient's first and last name, else the first of
+// `others` that is there (Practice Better's name, …), else "Name not
+// available".
+export function shownName(
+  patient: KnownPatient | undefined,
+  ...others: (string | null)[]
+): string {
+  const ours = patient
+    ? `${patient.first_name ?? ""} ${patient.last_name ?? ""}`.trim()
+    : "";
+  return ours || others.find((name) => !!name) || "Name not available";
+}
+
 // The list's rows, one per appointment (a patient seen twice has two). A
 // group session has no fee of its own to show ("—"), whatever Practice
 // Better sent.
@@ -304,16 +318,13 @@ export function appointmentRows(
   return appointments.map((a) => {
     const group = a.pbClientId === null;
     const patient = group ? undefined : byPbId.get(a.pbClientId!);
-    const ours = patient
-      ? `${patient.first_name ?? ""} ${patient.last_name ?? ""}`.trim()
-      : "";
     let found: InsuranceFound | undefined;
     if (a.pbClientId !== null) found = insurance.get(a.pbClientId);
     return {
       id: a.id,
       at: a.at,
       patientId: patient?.id ?? null,
-      name: group ? "Group session" : ours || a.pbName || "Name not available",
+      name: group ? "Group session" : shownName(patient, a.pbName),
       group,
       service: a.service,
       practitioner: a.practitioner,

@@ -316,6 +316,11 @@ describe("herbal titles", () => {
     expect(nameFromHerbalTitle("Herbal Medicine: Ann Lee")).toBe("Ann Lee");
     expect(nameFromHerbalTitle("herbal med - Ann")).toBe("Ann");
     expect(nameFromHerbalTitle("Herbal Med")).toBeNull();
+    expect(nameFromHerbalTitle("Herbal Meds Ann")).toBe("Ann");
+    expect(nameFromHerbalTitle("Herbal Meds: Ann")).toBe("Ann");
+    expect(nameFromHerbalTitle("Herbal Meds")).toBeNull();
+    expect(nameFromHerbalTitle("Herbal Med Sam")).toBe("Sam");
+    expect(nameFromHerbalTitle("Herbal Medicine Sam")).toBe("Sam");
   });
 });
 

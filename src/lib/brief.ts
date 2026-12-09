@@ -17,6 +17,7 @@ import {
   clinicDay,
   fullName,
   noteText,
+  shownName,
   stepDay,
   text,
   utcDay,
@@ -181,12 +182,13 @@ export function isHerbalTitle(title: string): boolean {
   return HERBAL_TITLE_PATTERN.test(title);
 }
 
-// What follows "Herbal Med" / "Herbal Medicine" in a title, without the
-// spaces, colons and dashes around it; null when nothing follows.
+// What follows "Herbal Med" / "Herbal Meds" / "Herbal Medicine" in a title,
+// without the spaces, colons and dashes around it; null when nothing
+// follows.
 export function nameFromHerbalTitle(title: string): string | null {
   const rest = title
     .replace(HERBAL_TITLE_PATTERN, "")
-    .replace(/^icine\b/i, "")
+    .replace(/^(?:icine|s)\b/i, "")
     .replace(/^[\s:\-–—]+|[\s:\-–—]+$/g, "");
   return rest || null;
 }
@@ -271,9 +273,6 @@ export function herbalOrders(
     .filter((t) => isHerbalTitle(t.title))
     .map((t) => {
       const patient = t.pbClientId ? byPbId.get(t.pbClientId) : undefined;
-      const ours = patient
-        ? `${patient.first_name ?? ""} ${patient.last_name ?? ""}`.trim()
-        : "";
       const due =
         (t.note !== null ? dueFromNote(t.note) : null) ??
         clinicDayOf(t.dueDate);
@@ -285,11 +284,7 @@ export function herbalOrders(
           id: t.id,
           patientId: patient?.id ?? null,
           pbClientId: t.pbClientId,
-          name:
-            ours ||
-            t.pbName ||
-            nameFromHerbalTitle(t.title) ||
-            "Name not available",
+          name: shownName(patient, t.pbName, nameFromHerbalTitle(t.title)),
           note: t.note,
           due,
           dueInDays:
