@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Daily Brief — printed page (mockup)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif&family=Inter+Tight:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* A mockup of the Daily Brief as it would come out of the printer: one
+   US Letter sheet, set like the front page of a small newspaper, in the
+   dashboard's own colours. Every patient, note and number on it is made up.
+
+   Made for readers who are not at home on a screen: large type, plain
+   words, nothing told by colour, every status spelled out, and a box to
+   tick with a pen. */
+@page {
+  size: letter portrait; margin: 0.5in 0.55in 0.7in;
+  /* On every sheet (browsers that print page-margin boxes; others print
+     the same words once, at the end of the brief). */
+  @bottom-left { content: "This page names patients. Keep it at the front desk and shred it at the end of the day."; font: 600 9pt "Inter Tight", Arial, sans-serif; }
+  @bottom-right { content: "Page " counter(page) " of " counter(pages); font: 600 9pt "Inter Tight", Arial, sans-serif; }
+}
+
+:root {
+  /* The dashboard's own colours (its light theme), one per section, so the
+     paper and the screen are recognisably the same page. Every status is
+     still spelled out and carries a mark: printed in black and white, the
+     page loses nothing but the colour. */
+  --goal: #a02463;   --goal-bg: #f7e3ee;
+  --day: #0e675b;    --day-bg: #e0ebea;
+  --new: #145c9f;    --new-bg: #e3ebf3;
+  --visits: #7d5200; --visits-bg: #faf0d6;
+  --herbal: #33691e; --herbal-bg: #e6f0dc;
+  --ins: #5438c0;    --ins-bg: #eae7f7;
+  --warn: #ad3817;   --warn-bg: #fbe9e3;
+  --done: #33691e;
+  --rule: #1b2529;
+}
+* { box-sizing: border-box; }
+html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+body {
+  margin: 0;
+  background: #d9dcdb;
+  color: #000;
+  font-family: "Inter Tight", "Helvetica Neue", Arial, sans-serif;
+  font-size: 12.5pt;
+  line-height: 1.38;
+}
+h1, h2, h3, p, ul { margin: 0; padding: 0; }
+ul { list-style: none; }
+
+/* On a screen the page is shown as a sheet of paper; on paper it is the paper. */
+.sheet {
+  width: 8.5in; min-height: 11in; margin: 24px auto; padding: 0.5in 0.55in;
+  background: #fff; box-shadow: 0 2px 0 #9aa3a0;
+}
+.screen-note {
+  max-width: 8.5in; margin: 18px auto 0; padding: 0 4px;
+  font-size: 13px; color: #1b2529;
+}
+@media print {
+  body { background: #fff; }
+  .sheet { width: auto; min-height: 0; margin: 0; padding: 0; box-shadow: none; }
+  .screen-note { display: none; }
+}
+
+/* ---- The masthead ---- */
+.masthead { text-align: center; }
+.masthead .over {
+  display: flex; justify-content: space-between; align-items: baseline;
+  font-size: 9.5pt; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase;
+  padding-bottom: 5pt; border-bottom: 1pt solid var(--rule); color: var(--day);
+}
+.masthead h1 {
+  font-family: "Instrument Serif", "Times New Roman", serif;
+  font-weight: 400; font-size: 44pt; line-height: 1; letter-spacing: -0.01em;
+  padding: 5pt 0 4pt;
+}
+.masthead .date {
+  font-size: 15pt; font-weight: 700; color: #fff; background: var(--day);
+  padding: 6pt 0 6pt;
+}
+
+/* ---- Goals: the day's headlines ---- */
+.goals { display: grid; grid-template-columns: repeat(3, 1fr); margin-top: 10pt; border-bottom: 1pt solid var(--rule); }
+.goal { padding: 2pt 12pt 7pt; border-left: 1pt solid var(--goal); }
+.goal:first-child { border-left: 0; padding-left: 0; }
+.goal:last-child { padding-right: 0; }
+.kicker { font-size: 9.5pt; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--goal); }
+.goal p {
+  font-family: "Instrument Serif", "Times New Roman", serif;
+  font-size: 16.5pt; line-height: 1.16; margin-top: 3pt; white-space: pre-line;
+}
+.goal p.none { font-family: inherit; font-size: 12pt; font-style: italic; }
+
+/* ---- Today in numbers ---- */
+.numbers { display: grid; grid-template-columns: repeat(5, 1fr); gap: 7pt; padding: 10pt 0 10pt; border-bottom: 1pt solid var(--rule); }
+.num { padding: 7pt 6pt 7pt 7pt; border-top: 4pt solid var(--c); background: var(--bg); }
+.num b { display: block; font-size: 30pt; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; color: var(--c); }
+.c-day { --c: var(--day); --bg: var(--day-bg); }
+.c-new { --c: var(--new); --bg: var(--new-bg); }
+.c-visits { --c: var(--visits); --bg: var(--visits-bg); }
+.c-herbal { --c: var(--herbal); --bg: var(--herbal-bg); }
+.c-ins { --c: var(--ins); --bg: var(--ins-bg); }
+.num span { display: block; margin-top: 3pt; font-size: 11pt; font-weight: 700; line-height: 1.2; }
+.num small { display: block; margin-top: 2pt; font-size: 9.5pt; line-height: 1.25; letter-spacing: -0.01em; }
+
+/* ---- The stories ---- */
+.columns { margin-top: 10pt; }
+.col { display: contents; }
+/* A section stays together on one page: if it does not fit in what is
+   left of a page, the whole section starts on the next one. Inside it the
+   people or orders run in two columns, as in a paper. Only a section
+   longer than a whole page is split — and then between two people or two
+   orders, never through one. */
+.story { break-inside: avoid; margin-bottom: 11pt; }
+.story h2, .story .deck { break-after: avoid; }
+/* The two columns are two real halves of the list (the page splits the
+   list itself), so the browser knows the section's true height and only
+   moves it to the next page when it really does not fit. */
+.story .items { display: grid; grid-template-columns: 1fr 1fr; margin-top: 2pt; }
+.half { padding-right: 14pt; min-width: 0; }
+.half + .half { padding: 0 0 0 14pt; border-left: 1pt solid var(--rule); }
+.half > :last-child { border-bottom: 0; }
+.masthead, .goals, .numbers { break-inside: avoid; break-after: avoid; }
+.story h2 {
+  font-family: "Instrument Serif", "Times New Roman", serif;
+  font-weight: 400; font-size: 23pt; line-height: 1.05; color: var(--c);
+  padding-bottom: 3pt; border-bottom: 3pt solid var(--c);
+}
+.story h2 .emoji { font-family: "Apple Color Emoji", "Segoe UI Emoji", sans-serif; font-size: 17pt; margin-right: 5pt; vertical-align: 1pt; }
+.story .deck { font-size: 11pt; font-weight: 600; margin: 4pt 0 2pt; }
+.item { break-inside: avoid; padding: 7pt 0 7pt; border-bottom: 0.75pt solid #9aa5a8; }
+.item:last-child { border-bottom: 0; }
+.item .who { display: flex; align-items: baseline; gap: 8pt; }
+.item .time { font-weight: 700; font-size: 12.5pt; white-space: nowrap; min-width: 62pt; font-variant-numeric: tabular-nums; }
+.item .name { font-weight: 700; font-size: 14.5pt; line-height: 1.15; }
+.item .sub { margin-left: 70pt; font-size: 11pt; }
+.item .flag { margin: 4pt 0 0 70pt; }
+/* A status: its words, a mark, and its colour — three ways to read it. */
+.pill {
+  display: inline-block; padding: 1.5pt 8pt 1.5pt 6pt; border-radius: 10pt;
+  font-size: 11.5pt; font-weight: 700; line-height: 1.3; border: 1.25pt solid var(--pc); color: var(--pc); background: var(--pb, #fff);
+}
+.pill .mark { display: inline-block; min-width: 13pt; }
+.pill.warn { --pc: var(--warn); --pb: var(--warn-bg); }
+.pill.watch { --pc: var(--visits); --pb: var(--visits-bg); }
+.pill.ok { --pc: var(--done); --pb: #fff; }
+.pill.today { --pc: var(--new); --pb: var(--new-bg); }
+.item .say { margin-left: 70pt; font-size: 11.5pt; }
+.item .say li::before { content: "–  "; }
+.note {
+  margin: 5pt 0 0 70pt; padding: 4pt 8pt 4pt 8pt; border-left: 3pt solid var(--c); background: #f4f6f5;
+  font-size: 11.5pt; white-space: pre-line;
+}
+.empty { padding: 8pt 0; font-size: 12.5pt; font-style: italic; }
+
+/* Herbal orders: a box to tick with a pen. */
+.order { display: grid; grid-template-columns: 17pt 1fr; column-gap: 8pt; break-inside: avoid; padding: 7pt 0; border-bottom: 0.75pt solid #9aa5a8; }
+.order:last-child { border-bottom: 0; }
+.order .box { width: 14pt; height: 14pt; border: 1.5pt solid var(--c); margin-top: 3pt; background: #fff; }
+.order .name { font-weight: 700; font-size: 14.5pt; line-height: 1.15; }
+.order .due { margin-top: 3pt; display: flex; flex-wrap: wrap; gap: 4pt 6pt; align-items: center; font-size: 12pt; font-weight: 700; }
+.order .note { margin-left: 0; }
+
+.footer {
+  margin-top: 6pt; padding-top: 6pt; border-top: 1pt solid var(--rule);
+  font-size: 9.5pt; font-weight: 600; text-align: center; color: var(--day);
+}
+@media screen { .sheet { min-height: 0; } }
+</style>
+</head>
+<body>
+
+<p class="screen-note"><b>Mockup of the printed page</b> — US Letter paper, in colour (it reads the same printed in black and white: every status is also words and a mark); a full day like this one is two pages (one sheet, both sides). Every patient, note and number here is made up. Press Ctrl/Cmd + P to see it in the print window.</p>
+
+<div class="sheet">
+  <header class="masthead">
+    <div class="over"><span>Ryu Acupuncture Clinic</span><span>For staff only</span><span>Printed 7:42 am</span></div>
+    <h1>The Daily Brief</h1>
+    <div class="date">Monday, December 7, 2026</div>
+  </header>
+
+  <section class="goals" aria-label="Goals">
+    <div class="goal"><span class="kicker">Goal · this month</span><p>Every new patient leaves with their next two visits booked.</p></div>
+    <div class="goal"><span class="kicker">Goal · this week</span><p>Call everyone on the recall list by Friday.</p></div>
+    <div class="goal"><span class="kicker">Goal · today</span><p>Start on time: rooms set up by 8:20.</p></div>
+  </section>
+
+  <section class="numbers" aria-label="Today in numbers">
+    <div class="num c-day"><b>18</b><span>Appointments</span><small>8:30 am to 5:15 pm</small><small>Dr. Ryu 11 · Dr. Park 7</small></div>
+    <div class="num c-new"><b>3</b><span>New patients</span><small>2 still need forms</small></div>
+    <div class="num c-visits"><b>2</b><span>Approved visits running out</span><small>1 on a last visit</small></div>
+    <div class="num c-herbal"><b>5</b><span>Herbal orders open</span><small>1 overdue · 1 due today</small></div>
+    <div class="num c-ins"><b>1</b><span>Without insurance on file</span><small>See the Appointments list</small></div>
+  </section>
+
+  <div class="columns">
+    <div class="col">
+      <section class="story c-new">
+        <h2><span class="emoji">👋</span>New patients today</h2>
+        <p class="deck">3 new patients · 2 still need forms</p>
+        <div class="items"><div class="half">
+
+        <div class="item">
+          <div class="who"><span class="time">9:00 am</span><span class="name">Maria Santos</span></div>
+          <p class="sub">Insurance Initial Visit · Dr. Ryu</p>
+          <p class="flag"><span class="pill warn"><span class="mark">⚠</span>FORMS MISSING</span></p>
+          <ul class="say"><li>Initial Intake - Health Status Form</li><li>Arbitration Agreement And Acupuncture Informed Consent</li></ul>
+        </div>
+        </div><div class="half">
+        <div class="item">
+          <div class="who"><span class="time">10:30 am</span><span class="name">James Okafor</span></div>
+          <p class="sub">Initial Visit · Dr. Park</p>
+          <p class="flag"><span class="pill ok"><span class="mark">✓</span>Forms complete</span></p>
+        </div>
+        <div class="item">
+          <div class="who"><span class="time">2:15 pm</span><span class="name">Linda Cho</span></div>
+          <p class="sub">Worker's Compensation Initial Visit · Dr. Ryu</p>
+          <p class="flag"><span class="pill warn"><span class="mark">⚠</span>NO FORMS SENT</span></p>
+        </div>
+              </div></div>
+      </section>
+
+      <section class="story c-visits">
+        <h2><span class="emoji">⏳</span>Approved visits running out</h2>
+        <p class="deck">1 on a last visit · 1 with one visit left</p>
+        <div class="items"><div class="half">
+
+        <div class="item">
+          <div class="who"><span class="time">10:15 am</span><span class="name">Robert Hale</span></div>
+          <p class="sub">Worker's Compensation Follow Up Visit · Dr. Ryu</p>
+          <p class="flag"><span class="pill warn"><span class="mark">⚠</span>LAST APPROVED VISIT — 12 of 12</span></p>
+          <p class="note">Dr. Ryu | WC One Call $0 | Visit 12/12</p>
+        </div>
+        </div><div class="half">
+        <div class="item">
+          <div class="who"><span class="time">2:00 pm</span><span class="name">Priya Nair</span></div>
+          <p class="sub">Insurance Follow Up Visit · Dr. Park</p>
+          <p class="flag"><span class="pill watch"><span class="mark">●</span>One visit left in the year — 23 of 24</span></p>
+          <p class="note">COPAY $10 | Annual 23/24 | Dec Visit 1/2</p>
+        </div>
+              </div></div>
+      </section>
+    </div>
+
+    <div class="col">
+      <section class="story c-herbal">
+        <h2><span class="emoji">🌿</span>Herbal orders</h2>
+        <p class="deck">5 open · 1 overdue · 1 due today · 2 owe a balance</p>
+        <div class="items"><div class="half">
+
+        <div class="order">
+          <span class="box"></span>
+          <div>
+            <div class="name">Tom Becker</div>
+            <p class="due"><span class="pill warn"><span class="mark">⚠</span>OVERDUE — was due Fri, Dec 4</span><span class="pill watch"><span class="mark">●</span>Owes $120</span></p>
+            <p class="note">Date Ordered: MON 11/30/26
+Full Med - Powder
+Paid: $120 on MON 11/30/26
+Balance: $120
+Due: FRI 12/04/26</p>
+          </div>
+        </div>
+        <div class="order">
+          <span class="box"></span>
+          <div>
+            <div class="name">Grace Liu</div>
+            <p class="due"><span class="pill today"><span class="mark">●</span>DUE TODAY</span><span class="pill ok"><span class="mark">✓</span>Receipt signed</span></p>
+            <p class="note">Date Ordered: WED 12/02/26
+Half Med - Liquid
+Paid: $300 on WED 12/02/26
+Balance: $0
+Due: MON 12/07/26</p>
+          </div>
+        </div>
+        </div><div class="half">
+        <div class="order">
+          <span class="box"></span>
+          <div>
+            <div class="name">Daniel Reyes</div>
+            <p class="due">Due Wed, Dec 9 (in 2 days)<span class="pill watch"><span class="mark">●</span>Owes $175</span></p>
+            <p class="note">Date Ordered: FRI 12/04/26
+Full Med - Liquid
+Paid: $175 on FRI 12/04/26
+Balance: $175
+Due: WED 12/09/26</p>
+          </div>
+        </div>
+        <div class="order">
+          <span class="box"></span>
+          <div>
+            <div class="name">Helen Park</div>
+            <p class="due">Due Sat, Dec 12 (in 5 days)</p>
+            <p class="note">Date Ordered: SUN 12/06/26
+Full Med - Powder
+Paid: $240 on SUN 12/06/26
+Balance: $0
+Due: SAT 12/12/26</p>
+          </div>
+        </div>
+        <div class="order">
+          <span class="box"></span>
+          <div>
+            <div class="name">Samir Haddad</div>
+            <p class="due">No due date in the note</p>
+            <p class="note">Date Ordered: SAT 12/05/26
+Half Med - Powder
+Paid: $200
+Balance: $0</p>
+          </div>
+        </div>
+              </div></div>
+      </section>
+    </div>
+  </div>
+
+</div>
+
+</body>
+</html>

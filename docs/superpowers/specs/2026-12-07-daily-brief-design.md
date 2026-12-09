@@ -79,7 +79,8 @@ confusion. Everything about it should be obvious. Fast loading of info"
 - Changing anything in Practice Better (ticking a task, sending a form).
   The site's key stays read-only.
 - Another day than today. The brief has no ‹ › and no date field.
-- Printing or exporting.
+- Exporting. (Printing was a non-goal too until 2026-12-09: see the
+  addendum at the end.)
 - Authorisation expiry dates ("Expires 12/31/26"). The note is shown in
   full, so staff see it; the page does not interpret it.
 - The rooms board, the kiosk and the TV: none of this appears there.
@@ -530,3 +531,100 @@ limiter is lifted out of `appointments-server.ts`; the top-edge line as
 a class in `staff-theme.css` (a zero-blur shadow, so the look guard
 accepts it); test lay-out. Tests follow the Appointments tab's: every
 rule above has cases for what it reads and what it refuses.
+
+## Addendum, 2026-12-09 — a printed brief
+
+Asked for by the owner on 2026-12-09, before pull request #97 was
+merged: "add a print button to print this brief out for staff to see.
+Print in a newspaper format. Something easy to view for staff. Consider
+that older tech illiterate staff / doctors will be viewing this
+printout." It reverses the non-goal "Printing or exporting" above, for
+printing only. The approved look is
+`2026-12-08-daily-brief-print-mockup.html` beside this file (made-up
+patients); where this text and the mockup disagree about a look, the
+mockup wins.
+
+### Decided by the owner
+
+- A **Print** button on the Daily Brief.
+- The paper is laid out like the front page of a newspaper.
+- It is **in colour** ("If we need it to be black and white, we can
+  print it that way").
+- **Each section stays together on one page.**
+
+### What the paper is
+
+- A masthead — the clinic's name, "For staff only", the time the figures
+  are from, "The Daily Brief", and the date on a band — then the three
+  goals as the headlines, the five numbers in tinted boxes, and the
+  three sections: New patients today, Approved visits running out,
+  Herbal orders.
+- For readers who are not at home on a screen: large type (names about
+  14.5 pt, text about 12 pt, nothing under 9 pt), plain words, and every
+  status spelled out with a mark as well as a colour ("⚠ FORMS MISSING",
+  "✓ Forms complete"), so a black-and-white print loses nothing but the
+  colour. The colours are the screen's own section colours in their
+  LIGHT values, whatever theme the dashboard is in: paper is white.
+- Herbal orders print with their task note OPEN (paper cannot be
+  pressed) and a box to tick with a pen.
+- It prints what is on the screen at that moment — the same people, the
+  same words (`brief-look.ts`), a part kept from an earlier load with
+  the time it is from, a part that could not be loaded saying so. No
+  request is made to Practice Better for a print.
+- US Letter, portrait. A full day is about two pages; a longer day runs
+  on by itself.
+
+### Sections stay together
+
+The top block (masthead, goals, numbers) and each section are never
+split across pages: a section that does not fit in what is left of a
+page starts on the next one, leaving white space behind it. Inside a
+section the people or orders are in two columns, split into two halves
+by the page itself (not by CSS columns: the browser then knows the
+section's true height). Only a section longer than a whole page is
+split — and then between two people or two orders, never through one.
+
+### Privacy
+
+- The paper names patients and carries notes and balances, outside the
+  dashboard's lock. Every page says so: "This page names patients. Keep
+  it at the front desk and shred it at the end of the day." (builder's
+  wording; the owner saw it in the mockup).
+- A print is written to the staff audit log every time, like an export:
+  action `brief_print`, "Printed the daily brief", detail = the day,
+  patients = those named on the page. It is written when the browser is
+  about to print — from the Print button or the browser's own Print
+  command alike. It fails open: the paper is printed whether or not the
+  row could be written.
+- Migration `0025` adds the action to the table's check. It goes in as
+  its own pull request, merged and applied (`rac-migrate`) BEFORE #97.
+- Nothing is stored for a print, and no file is made: the browser prints
+  the open page.
+
+### Approaches
+
+**A. A print layout inside the page (chosen).** A print-only component
+in the brief's tab, shown by a print stylesheet while the brief is the
+tab on show; the button calls the browser's print. Nothing leaves the
+page.
+
+**B. A PDF made on the server.** Exact pages everywhere, but it puts
+names, notes and balances into a file, needs a PDF engine in the
+container, and asks Practice Better again. Rejected.
+
+**C. A separate print page.** A second address, a second load of the
+brief (and a second audit view) for the same information. Rejected.
+
+### Calls made (the builder's)
+
+- The paper says when its figures are from ("As of 7:42 am"), not when
+  the button was pressed: the first is what a reader needs.
+- Printing any OTHER dashboard tab is unchanged: the print layout, the
+  page size and the audit row apply only while the Daily Brief is the
+  tab on show.
+- The page footer with the shred line and "Page 1 of 2" is printed by
+  browsers that print page-margin text (Chrome); the masthead's "For
+  staff only" line carries the shred reminder for the others.
+- Section emoji are printed, as on the screen.
+- Not seen on a real printer or from Safari / an iPad: Chrome's print
+  output is what was checked.
