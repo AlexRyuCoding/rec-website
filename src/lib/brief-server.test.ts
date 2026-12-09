@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createInsuranceMemo } from "./appointments-server";
 import { createBriefMemo, loadBrief } from "./brief-server";
 import {
@@ -102,6 +102,11 @@ const quiet = () => {
   vi.spyOn(console, "warn").mockImplementation(() => {});
   vi.spyOn(console, "log").mockImplementation(() => {});
 };
+
+beforeEach(() => {
+  // The load's one sign-in; the injected fetchers below ignore the token.
+  vi.mocked(getPbToken).mockReset().mockResolvedValue("tok");
+});
 
 afterEach(() => {
   vi.useRealTimers();
@@ -370,45 +375,64 @@ describe("loadBrief", () => {
     expect(fetchRecord).not.toHaveBeenCalled();
   });
 
-  it("settled answers are remembered for the day", async () => {
-    const db = fakeSupabase({ patients: [patient(1), patient(2)] });
+  it("forms are asked on every load: a form can be sent after the brief said complete", async () => {
+    const db = fakeSupabase({ patients: [patient(1), patient(2), patient(4)] });
     const memo = createBriefMemo();
     const insuranceMemo = createInsuranceMemo();
-    const items = (day: string) => [
-      session("s1", "pb-1", "09:00", INITIAL, {}, day),
-      session("s2", "pb-2", "10:00", INITIAL, {}, day),
-    ];
     const fetchForms = vi.fn(
       forms({
         "pb-1": [request("Intake", true)],
         "pb-2": [request("Intake", false)],
+        "pb-4": [receipt(true)],
       })
     );
-    const run = (ms: number, day: string) =>
-      loadBrief(db.client, ms, {
+    const run = () =>
+      loadBrief(db.client, NOW, {
         memo,
         insuranceMemo,
-        fetchDay: list(items(day)),
-        fetchTasks: list([]),
+        fetchDay: list([
+          session("s1", "pb-1", "09:00", INITIAL),
+          session("s2", "pb-2", "10:00", INITIAL),
+        ]),
+        fetchTasks: list([task("t4", "pb-4")]),
         fetchForms,
       });
-    await run(NOW, DAY);
+    await run();
+    expect(fetchForms.mock.calls.map((c) => c[0]).sort()).toEqual([
+      "pb-1",
+      "pb-2",
+      "pb-4",
+    ]);
+    fetchForms.mockClear();
+    const second = await run();
+    // Every new patient again; the signed receipt is remembered.
     expect(fetchForms.mock.calls.map((c) => c[0]).sort()).toEqual([
       "pb-1",
       "pb-2",
     ]);
-    fetchForms.mockClear();
-    const second = await run(NOW, DAY);
-    expect(fetchForms.mock.calls.map((c) => c[0])).toEqual(["pb-2"]);
-    expect(second.reply.today!.newPatients[0].forms).toEqual({
-      status: "complete",
-    });
-    fetchForms.mockClear();
-    await run(NOW + DAY_MS, "2026-12-09");
-    expect(fetchForms.mock.calls.map((c) => c[0]).sort()).toEqual([
-      "pb-1",
-      "pb-2",
-    ]);
+    expect(second.reply.today!.newPatients.map((p) => p.forms.status)).toEqual(
+      ["complete", "missing"]
+    );
+    expect(second.reply.herbal!.orders[0].receiptSigned).toBe(true);
+  });
+
+  it("a remembered receipt is forgotten on the next clinic day", async () => {
+    const db = fakeSupabase({ patients: [patient(4)] });
+    const memo = createBriefMemo();
+    const fetchForms = vi.fn(forms({ "pb-4": [receipt(true)] }));
+    const run = (ms: number) =>
+      loadBrief(db.client, ms, {
+        memo,
+        insuranceMemo: createInsuranceMemo(),
+        fetchDay: list([]),
+        fetchTasks: list([task("t4", "pb-4")]),
+        fetchForms,
+      });
+    await run(NOW);
+    await run(NOW);
+    expect(fetchForms).toHaveBeenCalledTimes(1);
+    await run(NOW + DAY_MS);
+    expect(fetchForms).toHaveBeenCalledTimes(2);
   });
 
   it("a signed receipt is remembered by task id", async () => {
@@ -493,6 +517,72 @@ describe("loadBrief", () => {
     expect(reply.herbal!.orders.map((o) => o.receiptSigned)).toEqual([false]);
   });
 
+  it("an open herbal order with no linked patient: no receipt is asked about for anyone", async () => {
+    const db = fakeSupabase({ patients: [patient(4)] });
+    const memo = createBriefMemo();
+    const fetchForms = vi.fn(forms({ "pb-4": [receipt(true)] }));
+    const run = (tasks: unknown[]) =>
+      loadBrief(db.client, NOW, {
+        memo,
+        insuranceMemo: createInsuranceMemo(),
+        fetchDay: list([]),
+        fetchTasks: list(tasks),
+        fetchForms,
+      });
+    // Signed and remembered while the patient's order is the only one...
+    expect((await run([task("t4", "pb-4")])).reply.herbal!.orders[0])
+      .toMatchObject({ id: "t4", receiptSigned: true });
+    fetchForms.mockClear();
+    // ...but with an unlinked order beside it (it may be this patient's
+    // refill), nobody is signed — not even from the memory.
+    const { reply } = await run([task("t4", "pb-4"), task("t9", null)]);
+    expect(fetchForms).not.toHaveBeenCalled();
+    expect(reply.herbal!.orders.map((o) => [o.id, o.receiptSigned])).toEqual([
+      ["t4", false],
+      ["t9", false],
+    ]);
+  });
+
+  it("a receipt signed the same day as the order does not count; the next day does", async () => {
+    const db = fakeSupabase({ patients: [patient(4)] });
+    const signedOn = (day: string) =>
+      loadBrief(db.client, NOW, {
+        ...base(),
+        fetchDay: list([]),
+        fetchTasks: list([task("t4", "pb-4")]),
+        fetchForms: forms({
+          "pb-4": [request("Herbal Medicine Receipt", true, day)],
+        }),
+      });
+    // The order's Date Ordered line is 12/01/26 (clinic time).
+    const same = await signedOn("2026-12-01T20:00:00Z");
+    expect(same.reply.herbal!.orders[0].receiptSigned).toBe(false);
+    const next = await signedOn("2026-12-02T20:00:00Z");
+    expect(next.reply.herbal!.orders[0].receiptSigned).toBe(true);
+  });
+
+  it("the clinic's day, late in the evening when UTC is already tomorrow", async () => {
+    // 6:30 pm on Tue Dec 8 in Los Angeles.
+    const late = Date.parse("2026-12-09T02:30:00Z");
+    const db = fakeSupabase({ patients: [patient(1), patient(4)] });
+    const { reply } = await loadBrief(db.client, late, {
+      ...base(),
+      fetchDay: list([
+        session("s1", "pb-1", "09:00", "Acupuncture", {
+          // 5 pm that clinic day.
+          sessionDate: "2026-12-09T01:00:00Z",
+        }),
+      ]),
+      fetchTasks: list([
+        task("t4", "pb-4", { notes: "<p>Due: 12/08/26</p>" }),
+      ]),
+      fetchForms: forms({}),
+    });
+    expect(reply.day).toBe("2026-12-08");
+    expect(reply.today!.glance.count).toBe(1);
+    expect(reply.herbal!.orders[0].dueInDays).toBe(0);
+  });
+
   it("a herbal task with no client, or no order day, is not asked about", async () => {
     const db = fakeSupabase({ patients: [patient(5)] });
     const fetchForms = vi.fn(forms({ "pb-5": [receipt(true)] }));
@@ -562,25 +652,31 @@ describe("loadBrief", () => {
         .mockResolvedValue(withNone as never);
     };
 
-    it("one new patient and one insurance appointment: the look-ups sign in exactly once", async () => {
+    it("one new patient and one insurance appointment: the whole load signs in exactly once", async () => {
       wire();
       const db = fakeSupabase({ patients: [patient(1), patient(2)] });
-      const { reply } = await loadBrief(db.client, NOW, {
-        ...base(),
-        fetchDay: list([
+      const fetchDay = vi.fn(
+        list([
           session("s1", "pb-1", "09:00", INITIAL),
           session("s2", "pb-2", "10:00", INS_FOLLOW),
-        ]),
-        fetchTasks: list([]),
+        ])
+      );
+      const fetchTasks = vi.fn(list([]));
+      const { reply } = await loadBrief(db.client, NOW, {
+        ...base(),
+        fetchDay,
+        fetchTasks,
       });
       expect(getPbToken).toHaveBeenCalledTimes(1);
+      expect(fetchDay).toHaveBeenCalledWith(new Date(NOW), "tok");
+      expect(fetchTasks).toHaveBeenCalledWith("tok");
       expect(fetchFormRequestItems).toHaveBeenCalledWith("pb-1", "tok");
       expect(fetchClientRecord).toHaveBeenCalledWith("pb-2", "tok");
       expect(reply.today!.newPatients[0].forms).toEqual({ status: "complete" });
       expect(reply.today!.insurance).toEqual({ none: 1, unknown: 0 });
     });
 
-    it("a day with no sessions and no tasks never signs in for look-ups", async () => {
+    it("a day with no sessions and no tasks signs in once, for the two list reads", async () => {
       wire();
       const db = fakeSupabase({ patients: [] });
       await loadBrief(db.client, NOW, {
@@ -588,9 +684,38 @@ describe("loadBrief", () => {
         fetchDay: list([]),
         fetchTasks: list([]),
       });
-      expect(getPbToken).not.toHaveBeenCalled();
+      expect(getPbToken).toHaveBeenCalledTimes(1);
       expect(fetchFormRequestItems).not.toHaveBeenCalled();
       expect(fetchClientRecord).not.toHaveBeenCalled();
+    });
+
+    it("the sign-in failing: both parts null, nothing else asked", async () => {
+      wire();
+      quiet();
+      vi.mocked(getPbToken).mockRejectedValue(new Error("SENTINEL"));
+      const db = fakeSupabase({ patients: [patient(1)] });
+      const fetchDay = vi.fn(list([session("s1", "pb-1", "09:00", INITIAL)]));
+      const fetchTasks = vi.fn(list([task("t1", "pb-1")]));
+      const { reply, patientIds } = await loadBrief(db.client, NOW, {
+        ...base(),
+        fetchDay,
+        fetchTasks,
+      });
+      expect(reply).toEqual({
+        day: DAY,
+        fetchedAt: new Date(NOW).toISOString(),
+        today: null,
+        herbal: null,
+      });
+      expect(patientIds).toEqual([]);
+      expect(fetchDay).not.toHaveBeenCalled();
+      expect(fetchTasks).not.toHaveBeenCalled();
+      expect(fetchFormRequestItems).not.toHaveBeenCalled();
+      expect(fetchClientRecord).not.toHaveBeenCalled();
+      expect(db.queries).toHaveLength(0);
+      expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toMatch(
+        /SENTINEL/
+      );
     });
   });
 });

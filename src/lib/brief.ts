@@ -313,7 +313,7 @@ export function herbalOrders(
   return orders.map((o) => o.order);
 }
 
-// The day a receipt must be on or after to count for this order: the day it
+// The day a receipt must be signed AFTER to count for this order: the day it
 // was ordered, else the clinic day it was created; null = never signed.
 export function orderDay(task: OpenTask): string | null {
   return (
@@ -375,19 +375,23 @@ export function formsAnswer(requests: FormRequestSeen[] | null): FormsAnswer {
   };
 }
 
-// A completed receipt on or after `sinceYmd`. Not readable, or no day to
-// compare with, is "not signed" — the order then shows as waiting.
-export function receiptSignedSince(
+// A completed receipt signed on a day strictly AFTER `orderYmd`. The same
+// day is not enough: a patient who collects one order and orders a refill
+// that day signs the first order's receipt that day, and "on or after"
+// would mark the refill signed before its herbs exist. A wrong tag is worse
+// than a missing one. Not readable, or no day to compare with, is "not
+// signed" — the order then shows as waiting.
+export function receiptSignedAfter(
   requests: FormRequestSeen[] | null,
-  sinceYmd: string | null
+  orderYmd: string | null
 ): boolean {
-  if (requests === null || sinceYmd === null) return false;
+  if (requests === null || orderYmd === null) return false;
   return requests.some(
     (r) =>
       isHerbalReceipt(r.formName) &&
       r.completed &&
       r.completedDay !== null &&
-      r.completedDay >= sinceYmd
+      r.completedDay > orderYmd
   );
 }
 

@@ -26,8 +26,8 @@ vi.mock("@/lib/practice-better", async (importOriginal) => ({
   fetchFormRequestItems: vi.fn(),
 }));
 
-// The route keeps a process-wide memo of settled answers (forms complete,
-// receipt signed, insurance on file) for the clinic day, and these tests
+// The route keeps a process-wide memo of settled answers (receipt signed,
+// insurance on file) for the clinic day, and these tests
 // share ids on one fake day. The modules are loaded afresh for every test
 // (beforeEach), so no answer settled in one case can reach another.
 let GET: typeof import("@/app/api/admin/brief/route").GET;

@@ -1,8 +1,9 @@
-// One load of the dashboard's Daily Brief: today's sessions and the team's
-// open tasks from Practice Better (read at the same time), names joined from
-// our patients table, and the per-patient look-ups behind them — forms for
-// new patients, insurance on file, herbal receipts — all through ONE shared
-// limiter (lookup-pool.ts). Rules for what any of it means: brief.ts.
+// One load of the dashboard's Daily Brief: ONE sign-in to Practice Better,
+// then today's sessions and the team's open tasks (read at the same time),
+// names joined from our patients table, and the per-patient look-ups behind
+// them — forms for new patients, insurance on file, herbal receipts — all
+// through one limiter for the load (lookup-pool.ts). Rules for what any of
+// it means: brief.ts.
 //
 // A part Practice Better could not give is null, never an empty list: a
 // look-up that failed, did not finish or was incomplete is "unknown" (forms)
@@ -12,8 +13,8 @@
 // returns: not into a table, not into a log line, not into an error message.
 // Practice Better's raw items only ever go into the parsers of brief.ts and
 // appointments.ts, which copy the fields they name. The only thing kept is
-// a memo of settled answers, by id, in the server's memory. This file writes
-// nothing to the database.
+// a memo of signed receipts, by task id, in the server's memory. This file
+// writes nothing to the database.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
@@ -32,7 +33,7 @@ import {
   orderDay,
   parsePbFormRequests,
   parsePbTasks,
-  receiptSignedSince,
+  receiptSignedAfter,
   visitsRunningOut,
   type FormRequestSeen,
   type FormsAnswer,
@@ -78,17 +79,17 @@ export interface BriefReply {
 
 const MEMO_MAX = 2_000;
 
-// What was learnt that cannot change within the clinic day: a patient's
-// forms are all filled in; a herbal receipt is signed. Only those two
-// settled answers are kept — never "missing", "none sent", "unknown" or
-// "not signed". By id only, for the clinic day it was learnt on.
+// What was learnt that cannot change within the clinic day: a herbal
+// receipt is signed. Only that settled answer is kept — never "not signed" —
+// by task id, for the clinic day it was learnt on. Forms are NOT kept: a form
+// can be sent after the brief said "Forms complete", and a remembered
+// "complete" would then be a wrong all-clear until midnight.
 export interface BriefMemo {
   readonly __brief: true;
 }
 
 interface MemoState extends BriefMemo {
   day: string;
-  formsComplete: Set<string>;
   receiptsSigned: Set<string>;
 }
 
@@ -96,7 +97,6 @@ export function createBriefMemo(): BriefMemo {
   return {
     __brief: true,
     day: "",
-    formsComplete: new Set(),
     receiptsSigned: new Set(),
   } as MemoState;
 }
@@ -107,13 +107,6 @@ const processMemo = createBriefMemo();
 function remember(set: Set<string>, id: string) {
   if (set.size >= MEMO_MAX) set.clear();
   set.add(id);
-}
-
-// ONE sign-in for every look-up of the load, asked for on the first look-up
-// (a day with none asks for none). If it fails, every look-up fails with it.
-function sharedToken(): () => Promise<string> {
-  let token: Promise<string> | undefined;
-  return () => (token ??= getPbToken());
 }
 
 const NO_NAME = "Name not available";
@@ -136,27 +129,37 @@ export async function loadBrief(
   const day = clinicDayBounds(now).day;
   const fetchDay = deps.fetchDay ?? fetchDaySessionItems;
   const fetchTasks = deps.fetchTasks ?? fetchOpenTaskItems;
-  const token = sharedToken();
-  const fetchForms =
-    deps.fetchForms ??
-    (async (id: string) => fetchFormRequestItems(id, await token()));
-  const fetchRecord =
-    deps.fetchRecord ??
-    (async (id: string) => fetchClientRecord(id, await token()));
   const memo = (deps.memo ?? processMemo) as MemoState;
   if (memo.day !== day) {
     memo.day = day;
-    memo.formsComplete.clear();
     memo.receiptsSigned.clear();
   }
 
+  // ONE sign-in for the whole load: both list reads and every look-up use
+  // it. Without it nothing can be read — both parts are null (the page
+  // treats that as a failed load) and nothing more is asked.
+  let token: string;
+  try {
+    token = await getPbToken();
+  } catch {
+    console.error("PB brief sign-in failed");
+    return {
+      reply: { day, fetchedAt: now.toISOString(), today: null, herbal: null },
+      patientIds: [],
+    };
+  }
+  const fetchForms =
+    deps.fetchForms ?? ((id: string) => fetchFormRequestItems(id, token));
+  const fetchRecord =
+    deps.fetchRecord ?? ((id: string) => fetchClientRecord(id, token));
+
   // The two list reads start together; either failing nulls its own part.
   const [sessions, tasksRead] = await Promise.all([
-    fetchDay(now).catch(() => {
+    fetchDay(now, token).catch(() => {
       console.error("PB brief sessions fetch failed");
       return null;
     }),
-    fetchTasks().catch(() => {
+    fetchTasks(token).catch(() => {
       console.error("PB brief tasks fetch failed");
       return null;
     }),
@@ -216,7 +219,10 @@ export async function loadBrief(
   }
 
   // Herbal receipts: only a patient with exactly one open order, and a day
-  // to compare the receipt with.
+  // to compare the receipt with. Not at all when the task list is
+  // incomplete — another order may be among the tasks not read — or when ANY
+  // open order has no linked patient: it may be this patient's other order,
+  // and its receipt would mark this one signed.
   const ordersPerClient = new Map<string, number>();
   for (const t of herbalTasks) {
     if (t.pbClientId) {
@@ -226,40 +232,31 @@ export async function loadBrief(
       );
     }
   }
-  // An incomplete task list cannot say "exactly one": another order may be
-  // among the tasks not read, and its receipt would mark this one signed.
-  const receiptTasks = herbalTasks.filter(
-    (t) =>
-      tasksRead?.complete === true &&
-      t.pbClientId !== null &&
-      ordersPerClient.get(t.pbClientId) === 1 &&
-      orderDay(t) !== null
-  );
+  const receiptsReadable =
+    tasksRead?.complete === true &&
+    herbalTasks.every((t) => t.pbClientId !== null);
+  const receiptTasks = receiptsReadable
+    ? herbalTasks.filter(
+        (t) => ordersPerClient.get(t.pbClientId!) === 1 && orderDay(t) !== null
+      )
+    : [];
   const signed = new Set<string>();
   for (const t of receiptTasks) {
     if (memo.receiptsSigned.has(t.id)) signed.add(t.id);
   }
   const receiptsToAsk = receiptTasks.filter((t) => !signed.has(t.id));
 
+  // One form-request fetch per patient, serving every reason for it: every
+  // new patient (forms are asked on every load), then the patients asked
+  // about for a receipt only.
   const formsOf = new Map<string, FormsAnswer>();
-  const newToAsk: string[] = [];
-  for (const a of newAppointments) {
-    const id = a.pbClientId!;
-    if (memo.formsComplete.has(id)) formsOf.set(id, { status: "complete" });
-    else newToAsk.push(id);
-  }
-
-  // One form-request fetch per patient, serving every reason for it.
-  const wantsForms = new Set(newToAsk);
+  const wantsForms = new Set(newAppointments.map((a) => a.pbClientId!));
   const receiptOf = new Map<string, OpenTask>(
     receiptsToAsk.map((t) => [t.pbClientId!, t])
   );
-  const askIds = [
-    ...newToAsk,
-    ...receiptsToAsk
-      .map((t) => t.pbClientId!)
-      .filter((id) => !wantsForms.has(id)),
-  ];
+  const receiptOnlyIds = [...receiptOf.keys()].filter(
+    (id) => !wantsForms.has(id)
+  );
   const formJob =
     (id: string): LookupJob =>
     async (open) => {
@@ -274,11 +271,8 @@ export async function loadBrief(
       const answer = formsAnswer(requests);
       const task = receiptOf.get(id);
       const isSigned =
-        task !== undefined && receiptSignedSince(requests, orderDay(task));
-      // Settled answers are kept even if this one came after the budget.
-      if (wantsForms.has(id) && answer.status === "complete") {
-        remember(memo.formsComplete, id);
-      }
+        task !== undefined && receiptSignedAfter(requests, orderDay(task));
+      // A signed receipt is kept even if this answer came after the budget.
       if (task && isSigned) remember(memo.receiptsSigned, task.id);
       if (!open()) return;
       if (wantsForms.has(id)) formsOf.set(id, answer);
@@ -294,9 +288,9 @@ export async function loadBrief(
   );
 
   const jobs: LookupJob[] = [
-    ...newToAsk.map(formJob),
+    ...[...wantsForms].map(formJob),
     ...insuranceJobs,
-    ...askIds.filter((id) => !wantsForms.has(id)).map(formJob),
+    ...receiptOnlyIds.map(formJob),
   ];
   await runLookups(jobs);
 

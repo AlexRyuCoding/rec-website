@@ -19,7 +19,7 @@ import {
   orderedFromNote,
   parsePbFormRequests,
   parsePbTasks,
-  receiptSignedSince,
+  receiptSignedAfter,
   visitCountsFromNote,
   visitsRunningOut,
   type OpenTask,
@@ -563,26 +563,31 @@ describe("form requests", () => {
     expect(formsAnswer(null)).toEqual({ status: "unknown" });
   });
 
-  it("knows whether a receipt was signed since a day", () => {
+  it("knows whether a receipt was signed on a day AFTER the order's", () => {
     const receipt = (completed: boolean, completedDay: string | null) => ({
       formName: "Herbal Medicine Receipt",
       completed,
       completedDay,
     });
+    // The same day is not enough: a patient who collects one order and
+    // orders a refill that day signs the first order's receipt that day.
     expect(
-      receiptSignedSince([receipt(true, "2026-12-07")], "2026-12-07")
+      receiptSignedAfter([receipt(true, "2026-12-07")], "2026-12-07")
+    ).toBe(false);
+    expect(
+      receiptSignedAfter([receipt(true, "2026-12-08")], "2026-12-07")
     ).toBe(true);
     expect(
-      receiptSignedSince([receipt(true, "2026-12-06")], "2026-12-07")
+      receiptSignedAfter([receipt(true, "2026-12-06")], "2026-12-07")
     ).toBe(false);
-    expect(receiptSignedSince([receipt(false, null)], "2026-12-07")).toBe(
+    expect(receiptSignedAfter([receipt(false, null)], "2026-12-07")).toBe(
       false
     );
-    expect(receiptSignedSince([receipt(true, "2026-12-07")], null)).toBe(false);
-    expect(receiptSignedSince(null, "2026-12-07")).toBe(false);
+    expect(receiptSignedAfter([receipt(true, "2026-12-08")], null)).toBe(false);
+    expect(receiptSignedAfter(null, "2026-12-07")).toBe(false);
     expect(
-      receiptSignedSince(
-        [{ formName: "Intake", completed: true, completedDay: "2026-12-07" }],
+      receiptSignedAfter(
+        [{ formName: "Intake", completed: true, completedDay: "2026-12-08" }],
         "2026-12-07"
       )
     ).toBe(false);
