@@ -1390,6 +1390,27 @@ src/app/admin/dashboard/appointment-look.ts.
   no, so no status reads "Not paid" (paymentLook); the data keeps `null`,
   only the page words it. A group session shows "—" for fee and paid,
   whatever Practice Better sent.
+  "Paid" is green with a check (owner's decision, 2026-12-11).
+- Prepaid (owner's request, 2026-12-11: visits that are part of a package
+  "don't need to be charged"): a visit booked against one of the
+  patient's active Practice Better packages shows "Prepaid (package)"
+  (blue, a check) in the Paid column instead — or "Package not paid"
+  (the look of unpaid) when the package itself is not paid; a $0
+  package counts as paid. A session does not say it is in a package:
+  only a package fetched BY ITSELF lists its sessions (`sessionHistory`).
+  So each load reads the list of active packages once
+  (fetchActivePackageItems: status=confirmed, expired=false, up to 3
+  pages of 100), and then fetches by itself (fetchPackageInstance,
+  through the same limiter as insurance) only a package whose holder has
+  an appointment on the day shown. Which session is in which package is
+  remembered for the clinic day (the insurance memo); whether the package
+  is paid is read on every load. No answer is not "not prepaid": a read
+  that failed or was not reached leaves the ordinary Paid pill. Known
+  limits: only packages active NOW are seen (a past day's visit from a
+  package that has since expired is not marked); the parser copies only
+  a package's id, holder, paymentStatus, fee and session ids. NOT yet
+  seen against real data: that the site's key may read packages and that
+  `sessionHistory` carries the session ids (checked in PB's spec only).
 - Insurance — only for an insurance service. isInsuranceService: the name
   begins with the word "Insurance" (the clinic's two: "Insurance 🏥
   Follow Up Visit" and "Insurance 🟢🏥 Initial Visit"). Worker's
@@ -1414,7 +1435,9 @@ src/app/admin/dashboard/appointment-look.ts.
 - What it costs Practice Better (10,000 a day, 5 a second for
   everything the clinic does): the day's list signs in once, and the
   load's look-ups share one more sign-in (none at all on a day with no
-  insurance appointment); one look-up per patient with an insurance
+  patient's appointment); the active packages, 1–3 requests, on any day
+  with a patient's appointment, plus one per package held by a patient on
+  that day (see Prepaid); one look-up per patient with an insurance
   appointment, through the dashboard's look-up limiter (runLookups,
   src/lib/lookup-pool.ts — the same code as the Daily Brief's, one
   limiter per load; the

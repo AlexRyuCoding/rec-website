@@ -72,7 +72,7 @@ const NOTE = "whitespace-pre-wrap [overflow-wrap:anywhere]";
 // respects in every browser. If the table then needs more room than the
 // window has, its own box scrolls sideways — never the page.
 function Row({ row }: { row: AppointmentRow }) {
-  const paid = paymentLook(row.paymentStatus);
+  const paid = paymentLook(row.paymentStatus, row.prepaid);
   const insurance = row.insurance && insuranceLook(row.insurance.status);
   return (
     <tr className={`${trClass} align-top`}>

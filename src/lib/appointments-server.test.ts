@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fetchClientRecord, getPbToken } from "./practice-better";
+import {
+  fetchActivePackageItems,
+  fetchClientRecord,
+  getPbToken,
+} from "./practice-better";
 import {
   createInsuranceMemo,
   INSURANCE_LOOKUP_BUDGET_MS,
@@ -16,6 +20,8 @@ vi.mock("./practice-better", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./practice-better")>()),
   getPbToken: vi.fn(),
   fetchClientRecord: vi.fn(),
+  fetchActivePackageItems: vi.fn(async () => ({ items: [], complete: true })),
+  fetchPackageInstance: vi.fn(),
 }));
 
 const DAY = "2026-12-07";
@@ -246,7 +252,8 @@ describe("loadAppointments", () => {
     const db = fakeSupabase({ patients: [patient(1)] });
     const onList = vi.fn();
     await loadAppointments(db.client, DAY, NOW, {
-      fetchDay: day([pbItem("s1", "pb-1", "09:00")]),
+      // A group session: no insurance, no package to look for.
+      fetchDay: day([{ ...pbItem("s1", "pb-1", "09:00"), clientRecord: null }]),
       fetchRecord: async () => withPolicy,
       memo: createInsuranceMemo(),
       onList,
@@ -519,17 +526,20 @@ describe("loadAppointments", () => {
       });
       expect(getPbToken).toHaveBeenCalledTimes(1);
       expect(fetchClientRecord).toHaveBeenCalledTimes(5);
+      expect(fetchActivePackageItems).toHaveBeenLastCalledWith("tok");
       for (const call of vi.mocked(fetchClientRecord).mock.calls) {
         expect(call[1]).toBe("tok");
       }
     });
 
-    it("no insurance appointment, no sign-in", async () => {
+    it("no patient's appointment, no sign-in", async () => {
       vi.mocked(getPbToken).mockReset();
       vi.mocked(fetchClientRecord).mockReset();
       const db = fakeSupabase({ patients: five });
       await loadAppointments(db.client, DAY, NOW, {
-        fetchDay: day([pbItem("s1", "pb-1", "09:00")]),
+        fetchDay: day([
+          { ...pbItem("s1", "pb-1", "09:00"), clientRecord: null },
+        ]),
         memo: createInsuranceMemo(),
       });
       expect(getPbToken).not.toHaveBeenCalled();
@@ -553,9 +563,99 @@ describe("loadAppointments", () => {
       expect(getPbToken).toHaveBeenCalledTimes(1);
       expect(fetchClientRecord).not.toHaveBeenCalled();
       for (const call of spy.mock.calls) {
-        expect(call).toEqual(["PB insurance lookup failed"]);
+        expect([
+          ["PB insurance lookup failed"],
+          ["PB packages fetch failed"],
+        ]).toContainEqual(call);
       }
       expect(spy).toHaveBeenCalled();
     });
+  });
+});
+
+describe("prepaid visits", () => {
+  const pkg = (id: string, pbClientId: string, paid = true) => ({
+    id,
+    clientRecord: { id: pbClientId },
+    paymentStatus: paid ? "paid" : "unpaid",
+  });
+
+  it("marks only the sessions a held package lists, and fetches only holders' packages", async () => {
+    const db = fakeSupabase({ patients: [patient(1), patient(2)] });
+    const asked: string[] = [];
+    const { reply } = await loadAppointments(db.client, DAY, NOW, {
+      fetchDay: day([
+        pbItem("s1", "pb-1", "09:00"),
+        pbItem("s2", "pb-1", "10:00"),
+        pbItem("s3", "pb-2", "11:00"),
+      ]),
+      fetchPackages: async () => ({
+        items: [pkg("k1", "pb-1"), pkg("k2", "pb-2", false), pkg("k9", "pb-9")],
+      }),
+      fetchPackage: async (id) => {
+        asked.push(id);
+        return {
+          sessionHistory:
+            id === "k1" ? [{ id: "s1" }, { id: "old" }] : [{ id: "s3" }],
+        };
+      },
+      memo: createInsuranceMemo(),
+    });
+    expect(asked.sort()).toEqual(["k1", "k2"]);
+    expect(reply.rows.map((r) => [r.id, r.prepaid])).toEqual([
+      ["s1", "paid"],
+      ["s2", null],
+      ["s3", "unpaid"],
+    ]);
+  });
+
+  it("a packages read that fails marks nothing and keeps the list", async () => {
+    const db = fakeSupabase({ patients: [patient(1)] });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { reply } = await loadAppointments(db.client, DAY, NOW, {
+      fetchDay: day([pbItem("s1", "pb-1", "09:00")]),
+      fetchPackages: async () => {
+        throw new Error("down");
+      },
+      fetchPackage: async () => {
+        throw new Error("never asked");
+      },
+      memo: createInsuranceMemo(),
+    });
+    expect(reply.rows[0].prepaid).toBeNull();
+  });
+
+  it("remembers a session's package for the day, but reads paid fresh", async () => {
+    const db = fakeSupabase({ patients: [patient(1)] });
+    const memo = createInsuranceMemo();
+    let fetched = 0;
+    const load = (paid: boolean) =>
+      loadAppointments(db.client, DAY, NOW, {
+        fetchDay: day([pbItem("s1", "pb-1", "09:00")]),
+        fetchPackages: async () => ({ items: [pkg("k1", "pb-1", paid)] }),
+        fetchPackage: async () => {
+          fetched++;
+          return { sessionHistory: [{ id: "s1" }] };
+        },
+        memo,
+      });
+    expect((await load(false)).reply.rows[0].prepaid).toBe("unpaid");
+    expect((await load(true)).reply.rows[0].prepaid).toBe("paid");
+    expect(fetched).toBe(1);
+  });
+
+  it("shows the list first while packages are being checked", async () => {
+    const db = fakeSupabase({ patients: [patient(1)] });
+    const stages: AppointmentsReply[] = [];
+    await loadAppointments(db.client, DAY, NOW, {
+      fetchDay: day([pbItem("s1", "pb-1", "09:00")]),
+      fetchPackages: async () => ({ items: [pkg("k1", "pb-1")] }),
+      fetchPackage: async () => ({ sessionHistory: [{ id: "s1" }] }),
+      memo: createInsuranceMemo(),
+      onList: (r) => stages.push(r),
+    });
+    expect(stages).toHaveLength(1);
+    expect(stages[0].checking).toBe(true);
+    expect(stages[0].rows[0].prepaid).toBeNull();
   });
 });
