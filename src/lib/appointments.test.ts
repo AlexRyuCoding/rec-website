@@ -12,8 +12,10 @@ import {
   insuranceFromRecord,
   isInsuranceService,
   noteText,
+  packageSessionIds,
   parseDay,
   parsePbAppointments,
+  parsePbPackages,
   shownName,
   stepDay,
   type DayAppointment,
@@ -575,6 +577,21 @@ describe("appointmentRows", () => {
     );
   });
 
+  it("marks a session found in a package, never a group session", () => {
+    const prepaid = new Map([
+      ["s1", "paid" as const],
+      ["g1", "paid" as const],
+    ]);
+    const rows = appointmentRows(
+      [appt(), appt({ id: "g1", pbClientId: null }), appt({ id: "s2" })],
+      [ann],
+      none,
+      new Set(),
+      prepaid
+    );
+    expect(rows.map((r) => r.prepaid)).toEqual(["paid", null, null]);
+  });
+
   it("calls a group session a group session", () => {
     expect(
       appointmentRows(
@@ -702,5 +719,45 @@ describe("shownName", () => {
       shownName({ ...ours, first_name: null, last_name: null }, null)
     ).toBe("Name not available");
     expect(shownName(undefined)).toBe("Name not available");
+  });
+});
+
+describe("parsePbPackages", () => {
+  it("keeps id, holder and whether it is paid; drops what it cannot read", () => {
+    expect(
+      parsePbPackages([
+        { id: "k1", clientRecord: { id: "pb1" }, paymentStatus: "paid" },
+        { id: "k2", clientRecord: { id: "pb2" }, paymentStatus: "partial" },
+        { id: "k3", clientRecord: { id: "pb3" }, fee: { amount: 0 } },
+        { id: "k4", clientRecord: { id: "pb4" }, paymentStatus: null },
+        { id: "k5", clientRecord: { id: "pb5" }, expired: true },
+        {
+          id: "k6",
+          clientRecord: { id: "pb6" },
+          confirmationStatus: "cancelled",
+        },
+        { id: "k7" },
+        { clientRecord: { id: "pb8" } },
+        "nope",
+      ])
+    ).toEqual([
+      { id: "k1", pbClientId: "pb1", paid: true },
+      { id: "k2", pbClientId: "pb2", paid: false },
+      { id: "k3", pbClientId: "pb3", paid: true },
+      { id: "k4", pbClientId: "pb4", paid: false },
+    ]);
+    expect(parsePbPackages(null)).toEqual([]);
+  });
+});
+
+describe("packageSessionIds", () => {
+  it("lists the ids in sessionHistory, and nothing for an odd shape", () => {
+    expect(
+      packageSessionIds({
+        sessionHistory: [{ id: "s1" }, {}, { id: 3 }, { id: "s2" }],
+      })
+    ).toEqual(["s1", "s2"]);
+    expect(packageSessionIds({ sessionHistory: "s1" })).toEqual([]);
+    expect(packageSessionIds(null)).toEqual([]);
   });
 });

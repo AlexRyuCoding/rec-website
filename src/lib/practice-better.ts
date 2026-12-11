@@ -287,3 +287,40 @@ export async function fetchFormRequestItems(
   const data = (await res.json()) as { items?: unknown[]; hasMore?: boolean };
   return { items: data.items ?? [], complete: !data.hasMore };
 }
+
+// The clinic's active client packages (confirmed, not expired), all
+// clients, raw, to be read with parsePbPackages (appointments.ts). Newest
+// first, walked with before_id like the other lists; at most 3 pages of
+// 100, then `complete` is false. The list does not carry the sessions
+// booked against a package: fetchPackageInstance does. Throws on a non-2xx.
+const PACKAGES_MAX_PAGES = 3;
+export async function fetchActivePackageItems(token?: string): Promise<{
+  items: unknown[];
+  complete: boolean;
+}> {
+  token ??= await getPbToken();
+  return fetchPagedItems(
+    "/consultant/packages/instances",
+    { status: "confirmed", expired: "false" },
+    PACKAGES_MAX_PAGES,
+    "PB packages fetch failed",
+    token
+  );
+}
+
+// One package instance, fetched by itself: the only way Practice Better
+// lists the sessions booked against it (`sessionHistory`). Throws on a
+// non-2xx.
+export async function fetchPackageInstance(
+  instanceId: string,
+  token?: string
+): Promise<unknown> {
+  token ??= await getPbToken();
+  const res = await fetchWithTimeout(
+    `${PB_BASE}/consultant/packages/instances/${encodeURIComponent(instanceId)}`,
+    { headers: { Authorization: `Bearer ${token}` } },
+    PB_TIMEOUT_MS
+  );
+  if (!res.ok) throw new Error(`PB package fetch failed: ${res.status}`);
+  return res.json();
+}

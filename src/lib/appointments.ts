@@ -259,6 +259,55 @@ export function insuranceFromRecord(record: unknown): InsuranceFound | null {
   return { onFile: true, payer: payers.length ? payers.join(", ") : null };
 }
 
+// Prepaid visits: Practice Better's session says nothing about a package.
+// Only a package, fetched by itself, lists the sessions booked against it
+// (`sessionHistory`, "only populated when retrieving a single package
+// instance" — the spec). So the list of active packages is read once, and
+// a package is fetched by itself only when its holder is on the day's list.
+export type PrepaidStatus = "paid" | "unpaid";
+
+export interface ActivePackage {
+  id: string;
+  pbClientId: string;
+  // Paid in full, or a package that costs nothing.
+  paid: boolean;
+}
+
+// Practice Better's list of package instances (asked for confirmed and not
+// expired), read defensively: no id or no client record = dropped; a
+// cancelled or expired one that slips through = dropped. Copies only id,
+// client id and whether it is paid.
+export function parsePbPackages(items: unknown): ActivePackage[] {
+  if (!Array.isArray(items)) return [];
+  const out: ActivePackage[] = [];
+  for (const raw of items) {
+    const item = asObject(raw);
+    const id = text(item?.id);
+    const pbClientId = text(asObject(item?.clientRecord)?.id);
+    if (!item || !id || !pbClientId) continue;
+    if (item.expired === true) continue;
+    if (confirmationOf(item.confirmationStatus) === "cancelled") continue;
+    out.push({
+      id,
+      pbClientId,
+      paid:
+        paymentStatusOf(item.paymentStatus) === "paid" ||
+        feeCentsOf(item.fee) === 0,
+    });
+  }
+  return out;
+}
+
+// The ids of the sessions one package instance (fetched by itself) lists
+// as booked against it. Anything unreadable = none.
+export function packageSessionIds(instance: unknown): string[] {
+  const history = asObject(instance)?.sessionHistory;
+  if (!Array.isArray(history)) return [];
+  return history
+    .map((s) => text(asObject(s)?.id))
+    .filter((id): id is string => id !== null);
+}
+
 // "checking": only in the first stage of a reply, while the look-up runs.
 export type InsuranceStatus = "on_file" | "none" | "unknown" | "checking";
 
@@ -274,6 +323,11 @@ export interface AppointmentRow {
   practitioner: string | null;
   fee: { cents: number | null; fromNote: boolean };
   paymentStatus: PaymentStatus | null;
+  // The visit is booked against one of the patient's active Practice Better
+  // packages: "paid" = the package is paid for, so nothing is owed for this
+  // visit. null = not known to be in a package (no package, or the look-up
+  // did not answer) — which says nothing either way.
+  prepaid: PrepaidStatus | null;
   noShow: boolean;
   // null = not an insurance service.
   insurance: { status: InsuranceStatus; payer: string | null } | null;
@@ -313,7 +367,9 @@ export function appointmentRows(
   appointments: DayAppointment[],
   patients: KnownPatient[],
   insurance: Map<string, InsuranceFound>,
-  checking: ReadonlySet<string> = new Set()
+  checking: ReadonlySet<string> = new Set(),
+  // By session id.
+  prepaid: ReadonlyMap<string, PrepaidStatus> = new Map()
 ): AppointmentRow[] {
   const byPbId = new Map(
     patients.filter((p) => p.pb_client_id).map((p) => [p.pb_client_id!, p])
@@ -335,6 +391,7 @@ export function appointmentRows(
         ? { cents: null, fromNote: false }
         : feeShown(a.feeCents, a.internalNotes),
       paymentStatus: a.paymentStatus,
+      prepaid: group ? null : (prepaid.get(a.id) ?? null),
       noShow: a.noShow,
       insurance: !isInsuranceService(a.service)
         ? null

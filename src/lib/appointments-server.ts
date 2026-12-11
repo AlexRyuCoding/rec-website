@@ -7,6 +7,12 @@
 // request per patient, because the client record inside a session does not
 // carry it (checked against Practice Better on 2026-12-07).
 //
+// Prepaid: a visit booked against an active Practice Better package. The
+// list of active packages is read once per load (started beside the day's
+// sessions); a package is then fetched by itself, through the same limiter,
+// only when its holder is on the day's list — that is the only place
+// Practice Better lists which sessions a package covers.
+//
 // Fees, notes and insurance go nowhere but the value this returns: not into
 // a cache table, not into a log line, not into an error message. This file
 // writes nothing to the database.
@@ -20,7 +26,12 @@ import {
   insuranceFromRecord,
   isInsuranceService,
   KnownPatient,
+  packageSessionIds,
   parsePbAppointments,
+  parsePbPackages,
+  type ActivePackage,
+  type DayAppointment,
+  type PrepaidStatus,
 } from "./appointments";
 import {
   LOOKUP_BUDGET_MS,
@@ -31,8 +42,10 @@ import {
 } from "./lookup-pool";
 import {
   clinicDayBounds,
+  fetchActivePackageItems,
   fetchClientRecord,
   fetchDaySessionItems,
+  fetchPackageInstance,
   getPbToken,
 } from "./practice-better";
 
@@ -68,27 +81,50 @@ export interface InsuranceMemo {
   readonly __memo: true;
 }
 
+// Also which session was found booked against which package: a session
+// stays in its package, so that package is not fetched again for it that
+// day. Whether the package is paid is read fresh on every load.
 interface MemoState extends InsuranceMemo {
   day: string;
   yes: Map<string, InsuranceFound>;
+  inPackage: Map<string, string>;
 }
 
 export function createInsuranceMemo(): InsuranceMemo {
-  return { __memo: true, day: "", yes: new Map() } as MemoState;
+  return {
+    __memo: true,
+    day: "",
+    yes: new Map(),
+    inPackage: new Map(),
+  } as MemoState;
+}
+
+// The memo, emptied when the clinic day has turned.
+function memoOn(memo: InsuranceMemo, day: string): MemoState {
+  const state = memo as MemoState;
+  if (state.day !== day) {
+    state.day = day;
+    state.yes.clear();
+    state.inPackage.clear();
+  }
+  return state;
 }
 
 // One per server process.
 const processMemo = createInsuranceMemo();
 
-// The default look-up for ONE load: the sign-in to Practice Better is asked
-// for once, on the first look-up (a day with no insurance appointment asks
-// for none), and every look-up of the load carries it. If the sign-in
-// fails, every look-up of the load fails with it.
-function sharedTokenFetchRecord(): (pbClientId: string) => Promise<unknown> {
+// The default look-ups for ONE load: the sign-in to Practice Better is
+// asked for once, on the first look-up, and every look-up of the load
+// carries it. If the sign-in fails, every look-up of the load fails with it.
+function sharedTokenLookups() {
   let token: Promise<string> | undefined;
-  return async (pbClientId) => {
-    token ??= getPbToken();
-    return fetchClientRecord(pbClientId, await token);
+  const signIn = () => (token ??= getPbToken());
+  return {
+    fetchRecord: async (pbClientId: string) =>
+      fetchClientRecord(pbClientId, await signIn()),
+    fetchPackages: async () => fetchActivePackageItems(await signIn()),
+    fetchPackage: async (instanceId: string) =>
+      fetchPackageInstance(instanceId, await signIn()),
   };
 }
 
@@ -99,6 +135,8 @@ export async function loadAppointments(
   deps: {
     fetchDay?: typeof fetchDaySessionItems;
     fetchRecord?: (pbClientId: string) => Promise<unknown>;
+    fetchPackages?: () => Promise<{ items: unknown[] }>;
+    fetchPackage?: (instanceId: string) => Promise<unknown>;
     memo?: InsuranceMemo;
     // Called with the list before the insurance look-ups run, when there
     // are any to run: the page shows it while they do.
@@ -106,8 +144,11 @@ export async function loadAppointments(
   } = {}
 ): Promise<{ reply: AppointmentsReply; patientIds: string[] }> {
   const fetchDay = deps.fetchDay ?? fetchDaySessionItems;
-  const fetchRecord = deps.fetchRecord ?? sharedTokenFetchRecord();
+  const shared = sharedTokenLookups();
+  const fetchRecord = deps.fetchRecord ?? shared.fetchRecord;
+  const fetchPackage = deps.fetchPackage ?? shared.fetchPackage;
   const today = clinicDayBounds(new Date(nowMs)).day;
+  const memo = memoOn(deps.memo ?? processMemo, today);
 
   let fetched: { items: unknown[]; complete: boolean };
   try {
@@ -117,6 +158,19 @@ export async function loadAppointments(
     throw new PracticeBetterUnavailable("practice better unavailable");
   }
   const { appointments, cancelled } = parsePbAppointments(fetched.items, day);
+
+  // Only a day with a patient's appointment on it asks for the packages,
+  // and it asks at once, beside the read of our patients table. A failure =
+  // no package known.
+  const packagesToCheck = appointments.some((a) => a.pbClientId);
+  const packagesRead = packagesToCheck
+    ? (deps.fetchPackages ?? shared.fetchPackages)()
+        .then((r) => parsePbPackages(r.items))
+        .catch(() => {
+          console.error("PB packages fetch failed");
+          return null;
+        })
+    : Promise.resolve(null);
 
   const pbIds = [
     ...new Set(
@@ -146,7 +200,7 @@ export async function loadAppointments(
     insuranceIds,
     today,
     fetchRecord,
-    deps.memo
+    memo
   );
   const base = {
     day,
@@ -155,7 +209,7 @@ export async function loadAppointments(
     complete: fetched.complete,
     cancelled,
   };
-  if (jobs.length > 0 && deps.onList) {
+  if ((jobs.length > 0 || packagesToCheck) && deps.onList) {
     const checking = new Set(insuranceIds.filter((id) => !insurance.has(id)));
     deps.onList({
       ...base,
@@ -163,12 +217,25 @@ export async function loadAppointments(
       rows: appointmentRows(appointments, patients, insurance, checking),
     });
   }
-  await runLookups(jobs);
+  const packages = await packagesRead;
+  const { prepaid, jobs: packageJobs } = packageLookups(
+    appointments,
+    packages ?? [],
+    fetchPackage,
+    memo
+  );
+  await runLookups([...jobs, ...packageJobs]);
 
   return {
     reply: {
       ...base,
-      rows: appointmentRows(appointments, patients, insurance),
+      rows: appointmentRows(
+        appointments,
+        patients,
+        insurance,
+        new Set(),
+        prepaid()
+      ),
     },
     patientIds: [...new Set(patients.map((p) => p.id))],
   };
@@ -186,11 +253,7 @@ export function insuranceLookups(
   fetchRecord: (pbClientId: string) => Promise<unknown>,
   memo: InsuranceMemo = processMemo
 ): { found: Map<string, InsuranceFound>; jobs: LookupJob[] } {
-  const state = memo as MemoState;
-  if (state.day !== learntOn) {
-    state.day = learntOn;
-    state.yes.clear();
-  }
+  const state = memoOn(memo, learntOn);
   const found = new Map<string, InsuranceFound>();
   const jobs: LookupJob[] = [];
   for (const id of pbClientIds) {
@@ -214,4 +277,61 @@ export function insuranceLookups(
     });
   }
   return { found, jobs };
+}
+
+// Which of the day's sessions are booked against an active package. A
+// package is fetched only when its holder has a session on the list that
+// the memo does not already place; what it lists is kept to the day's
+// sessions. `prepaid()` reads the answer once the jobs have run: a session
+// whose package was not reached is simply not marked.
+function packageLookups(
+  appointments: DayAppointment[],
+  packages: ActivePackage[],
+  fetchPackage: (instanceId: string) => Promise<unknown>,
+  memo: MemoState
+): { prepaid: () => Map<string, PrepaidStatus>; jobs: LookupJob[] } {
+  const sessionsOf = new Map<string, string[]>();
+  for (const a of appointments) {
+    if (!a.pbClientId) continue;
+    sessionsOf.set(a.pbClientId, [
+      ...(sessionsOf.get(a.pbClientId) ?? []),
+      a.id,
+    ]);
+  }
+  const byId = new Map(packages.map((p) => [p.id, p]));
+  const found = new Map<string, string>();
+  for (const ids of sessionsOf.values()) {
+    for (const id of ids) {
+      const instanceId = memo.inPackage.get(id);
+      if (instanceId) found.set(id, instanceId);
+    }
+  }
+  const jobs: LookupJob[] = [];
+  for (const pkg of packages) {
+    const ids = sessionsOf.get(pkg.pbClientId);
+    if (!ids || ids.every((id) => found.has(id))) continue;
+    jobs.push(async (open) => {
+      try {
+        const listed = new Set(packageSessionIds(await fetchPackage(pkg.id)));
+        for (const id of ids) {
+          if (!listed.has(id)) continue;
+          if (memo.inPackage.size >= MEMO_MAX) memo.inPackage.clear();
+          memo.inPackage.set(id, pkg.id);
+          if (open()) found.set(id, pkg.id);
+        }
+      } catch {
+        console.error("PB package lookup failed");
+      }
+    });
+  }
+  const prepaid = () => {
+    const out = new Map<string, PrepaidStatus>();
+    for (const [sessionId, instanceId] of found) {
+      // A package no longer active (cancelled, expired) marks nothing.
+      const pkg = byId.get(instanceId);
+      if (pkg) out.set(sessionId, pkg.paid ? "paid" : "unpaid");
+    }
+    return out;
+  };
+  return { prepaid, jobs };
 }

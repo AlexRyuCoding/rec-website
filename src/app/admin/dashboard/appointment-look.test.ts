@@ -20,6 +20,7 @@ function row(insurance: InsuranceStatus | null, id = "s1"): AppointmentRow {
     practitioner: "Dr. Jay Ryu",
     fee: { cents: 1000, fromNote: false },
     paymentStatus: null,
+    prepaid: null,
     noShow: false,
     insurance: insurance ? { status: insurance, payer: null } : null,
     internalNotes: [],
@@ -48,7 +49,7 @@ describe("paymentLook", () => {
     );
     expect(new Set(tones).size).toBe(3);
     expect(paymentLook("paid")).toEqual({
-      look: { tone: "finished", mark: "check" },
+      look: { tone: "in-use", mark: "check" },
       label: "Paid",
     });
     expect(paymentLook("partial")).toEqual({
@@ -68,6 +69,22 @@ describe("paymentLook", () => {
       look: paymentLook("unpaid").look,
       label: "Not paid",
     });
+  });
+
+  // A visit in a package says so, whatever the visit's own status: a paid
+  // package is nothing owed, an unpaid one is still owed.
+  it("a visit in a package reads Prepaid, or Package not paid", () => {
+    expect(paymentLook(null, "paid")).toEqual({
+      look: { tone: "called", mark: "check" },
+      label: "Prepaid (package)",
+    });
+    expect(paymentLook("paid", "unpaid")).toEqual({
+      look: paymentLook("unpaid").look,
+      label: "Package not paid",
+    });
+    expect(paymentLook(null, "paid").look).not.toEqual(
+      paymentLook("paid").look
+    );
   });
 });
 

@@ -5,7 +5,11 @@
 // owner reads the fee down one column, so no row is coloured, dimmed or
 // sorted by what it costs or whether it is paid.
 
-import type { InsuranceStatus, PaymentStatus } from "@/lib/appointments";
+import type {
+  InsuranceStatus,
+  PaymentStatus,
+  PrepaidStatus,
+} from "@/lib/appointments";
 import type { AppointmentsReply } from "@/lib/appointments-server";
 import type { PillLook } from "../ui/StatusPill";
 
@@ -21,19 +25,32 @@ export const REFRESH_REST_MS = 30_000;
 export const DAY_STEP_WAIT_MS = 400;
 
 // Existing tones only: each with its own shape as well as colour. A paid
-// visit is "done" (grey, a check); the other two are still owed.
+// visit is green with a check (owner's decision, 2026-12-11); the other two
+// are still owed.
 const PAYMENT: Record<PaymentStatus, { look: PillLook; label: string }> = {
-  paid: { look: { tone: "finished", mark: "check" }, label: "Paid" },
+  paid: { look: { tone: "in-use", mark: "check" }, label: "Paid" },
   partial: { look: { tone: "next", mark: "dot" }, label: "Partly paid" },
   unpaid: { look: { tone: "waiting", mark: "dot" }, label: "Unpaid" },
 };
 
+// A visit booked against an active package says so instead (owner's
+// request, 2026-12-11: "those don't need to be charged") — blue with a
+// check when the package is paid for, the look of unpaid when it is not.
+const PREPAID: Record<PrepaidStatus, { look: PillLook; label: string }> = {
+  paid: { look: { tone: "called", mark: "check" }, label: "Prepaid (package)" },
+  unpaid: { look: { tone: "waiting", mark: "dot" }, label: "Package not paid" },
+};
+
 // Practice Better sends "paid" or nothing at all, and the owner asked for
 // a yes or no: nothing reads "Not paid", with the look of unpaid.
-export function paymentLook(status: PaymentStatus | null): {
+export function paymentLook(
+  status: PaymentStatus | null,
+  prepaid: PrepaidStatus | null = null
+): {
   look: PillLook;
   label: string;
 } {
+  if (prepaid) return PREPAID[prepaid];
   return status ? PAYMENT[status] : { ...PAYMENT.unpaid, label: "Not paid" };
 }
 

@@ -26,6 +26,8 @@ vi.mock("@/lib/practice-better", async (importOriginal) => ({
   getPbToken: vi.fn(),
   fetchClientRecord: vi.fn(),
   fetchDaySessionItems: vi.fn(),
+  fetchActivePackageItems: vi.fn(async () => ({ items: [], complete: true })),
+  fetchPackageInstance: vi.fn(),
 }));
 
 import { GET } from "@/app/api/admin/appointments/route";
