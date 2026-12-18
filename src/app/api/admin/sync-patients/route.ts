@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase";
 import { toPatientRow } from "@/lib/patient-record";
-import { fetchWithTimeout } from "@/lib/fetch-timeout";
 import {
   PB_BASE,
   PB_LIST_TIMEOUT_MS,
   getPbToken,
+  pbGet,
   type PbClientRecord,
 } from "@/lib/practice-better";
 import { dashboardRoute } from "@/lib/staff-route";
@@ -68,9 +68,9 @@ export const POST = dashboardRoute(async (req) => {
 
     let data: PbRecordsPage;
     try {
-      const res = await fetchWithTimeout(
+      const res = await pbGet(
         `${PB_BASE}/consultant/records?${params}`,
-        { headers: { Authorization: `Bearer ${token}` } },
+        token,
         PB_LIST_TIMEOUT_MS
       );
       if (!res.ok) {

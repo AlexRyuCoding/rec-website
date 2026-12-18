@@ -8,13 +8,56 @@ export { CLINIC_TZ };
 // that never settles would otherwise hold a kiosk check-in (which waits
 // for the appointment snapshot) until the platform kills the function;
 // with a limit it fails open in a few seconds, as it does for an outage.
-// One check-in makes two calls (token, then sessions), so the worst case
-// is twice this.
+// A check-in makes at most two calls (token, then sessions), so the worst
+// case is twice this.
 export const PB_TIMEOUT_MS = 5_000;
 // A page of 100 client records for the bulk sync is a bigger answer.
 export const PB_LIST_TIMEOUT_MS = 20_000;
 
-export async function getPbToken(): Promise<string> {
+// The sign-in token is reused until shortly before it expires instead of
+// asking for a new one on every call: Practice Better's 10,000 requests a
+// day are shared by everything the clinic does, and a check-in then costs
+// one request less. It lives only in this server's memory, is never logged
+// and never sent to a browser, and is weaker than PB_CLIENT_SECRET, which
+// the server holds anyway.
+const TOKEN_MAX_MS = 30 * 60_000;
+const TOKEN_DEFAULT_MS = 5 * 60_000;
+const TOKEN_MARGIN_MS = 60_000;
+// `value` is set once the sign-in has answered.
+let cached: { token: Promise<string>; until: number; value?: string } | null =
+  null;
+
+export function getPbToken(): Promise<string> {
+  if (cached && Date.now() < cached.until) return cached.token;
+  // Callers arriving while a sign-in is on its way share it.
+  const entry: NonNullable<typeof cached> = {
+    token: requestPbToken().then(({ token, lifetimeMs }) => {
+      entry.until =
+        Date.now() + Math.min(lifetimeMs, TOKEN_MAX_MS) - TOKEN_MARGIN_MS;
+      entry.value = token;
+      return token;
+    }),
+    until: Infinity,
+  };
+  cached = entry;
+  // A failed sign-in is not remembered: the next call asks again.
+  entry.token.catch(() => {
+    if (cached === entry) cached = null;
+  });
+  return entry.token;
+}
+
+// Practice Better refused `token` (401): forget it if it is the one held, so
+// the next call signs in again. Without an argument, forgets whatever is
+// held (tests).
+export function forgetPbToken(token?: string): void {
+  if (token === undefined || cached?.value === token) cached = null;
+}
+
+async function requestPbToken(): Promise<{
+  token: string;
+  lifetimeMs: number;
+}> {
   if (!process.env.PB_CLIENT_ID || !process.env.PB_CLIENT_SECRET) {
     throw new Error("PB credentials not configured");
   }
@@ -34,7 +77,34 @@ export async function getPbToken(): Promise<string> {
   );
   if (!res.ok) throw new Error("Failed to get Practice Better token");
   const data = await res.json();
-  return data.access_token as string;
+  if (typeof data.access_token !== "string" || !data.access_token) {
+    throw new Error("Failed to get Practice Better token");
+  }
+  const seconds = data.expires_in;
+  return {
+    token: data.access_token,
+    lifetimeMs:
+      typeof seconds === "number" && seconds > 0
+        ? seconds * 1000
+        : TOKEN_DEFAULT_MS,
+  };
+}
+
+// A GET with the token. A 401 means Practice Better no longer accepts it
+// (revoked, or expired early): it is forgotten, and the caller fails as
+// before; the next call signs in afresh.
+export async function pbGet(
+  url: string,
+  token: string,
+  ms: number
+): Promise<Response> {
+  const res = await fetchWithTimeout(
+    url,
+    { headers: { Authorization: `Bearer ${token}` } },
+    ms
+  );
+  if (res.status === 401) forgetPbToken(token);
+  return res;
 }
 
 // Per the OpenAPI spec (api-docs.practicebetter.io/swagger.json):
@@ -102,9 +172,9 @@ export async function fetchTodaySession(
     date_gte: gte,
     date_lte: lte,
   });
-  const res = await fetchWithTimeout(
+  const res = await pbGet(
     `${PB_BASE}/consultant/sessions?${params}`,
-    { headers: { Authorization: `Bearer ${token}` } },
+    token,
     PB_TIMEOUT_MS
   );
   if (!res.ok) {
@@ -149,15 +219,15 @@ export interface PbClientRecord {
 }
 
 // `token`: one already had by the caller, so many records in a row cost one
-// sign-in instead of one each. Without it, a fresh one is fetched.
+// sign-in instead of one each. Without it, getPbToken's is used.
 export async function fetchClientRecord(
   recordId: string,
   token?: string
 ): Promise<PbClientRecord | null> {
   token ??= await getPbToken();
-  const res = await fetchWithTimeout(
+  const res = await pbGet(
     `${PB_BASE}/consultant/records/${encodeURIComponent(recordId)}`,
-    { headers: { Authorization: `Bearer ${token}` } },
+    token,
     PB_TIMEOUT_MS
   );
   if (res.status === 404) return null;
@@ -188,9 +258,9 @@ async function fetchPagedItems(
       limit: String(PAGE_LIMIT),
     });
     if (cursor) params.set("before_id", cursor);
-    const res = await fetchWithTimeout(
+    const res = await pbGet(
       `${PB_BASE}${path}?${params}`,
-      { headers: { Authorization: `Bearer ${token}` } },
+      token,
       PB_LIST_TIMEOUT_MS
     );
     if (!res.ok) throw new Error(`${failure}: ${res.status}`);
@@ -278,9 +348,9 @@ export async function fetchFormRequestItems(
 ): Promise<{ items: unknown[]; complete: boolean }> {
   token ??= await getPbToken();
   const params = new URLSearchParams({ records: recordId, limit: "100" });
-  const res = await fetchWithTimeout(
+  const res = await pbGet(
     `${PB_BASE}/consultant/formrequests?${params}`,
-    { headers: { Authorization: `Bearer ${token}` } },
+    token,
     PB_TIMEOUT_MS
   );
   if (!res.ok) throw new Error(`PB form requests fetch failed: ${res.status}`);
@@ -316,9 +386,9 @@ export async function fetchPackageInstance(
   token?: string
 ): Promise<unknown> {
   token ??= await getPbToken();
-  const res = await fetchWithTimeout(
+  const res = await pbGet(
     `${PB_BASE}/consultant/packages/instances/${encodeURIComponent(instanceId)}`,
-    { headers: { Authorization: `Bearer ${token}` } },
+    token,
     PB_TIMEOUT_MS
   );
   if (!res.ok) throw new Error(`PB package fetch failed: ${res.status}`);
