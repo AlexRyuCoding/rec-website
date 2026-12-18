@@ -2113,7 +2113,12 @@ src/app/waiting-room/music/ (useRadio, useYouTube, useSpotify, MusicBar).
 
 - Base URL: https://api.practicebetter.io (see src/lib/practice-better.ts)
 - Auth: POST /oauth2/token (client_credentials) → bearer token
-- Token is short-lived — fetch a fresh one per API call server-side
+- The sign-in token is reused (getPbToken, practice-better.ts, tested):
+  one per server instance until a minute before it expires (its
+  `expires_in`; 5 min if not sent; never longer than 30 min), shared by
+  callers arriving together, not kept after a failed sign-in, and dropped
+  when Practice Better answers 401 to it (every request goes through
+  pbGet). Server memory only — never logged, never sent to a browser
 - Every call has a timeout (PB_TIMEOUT_MS, 5 s; 20 s for a page of the
   bulk sync): a request that never settles must not hold a kiosk
   check-in — it fails open like an outage does

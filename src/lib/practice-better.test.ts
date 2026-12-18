@@ -4,12 +4,16 @@ import {
   fetchDaySessionItems,
   fetchFormRequestItems,
   fetchOpenTaskItems,
+  forgetPbToken,
+  getPbToken,
 } from "./practice-better";
 
 const reply = (body: unknown) =>
   new Response(JSON.stringify(body), { status: 200 });
 
 afterEach(() => {
+  forgetPbToken();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
 });
@@ -180,5 +184,90 @@ describe("fetchFormRequestItems", () => {
       vi.fn(async () => new Response("no", { status: 503 }))
     );
     await expect(fetchFormRequestItems("x", "tok")).rejects.toThrow();
+  });
+});
+
+describe("getPbToken reuse", () => {
+  const signIns = (fetchMock: ReturnType<typeof vi.fn>) =>
+    fetchMock.mock.calls.filter(([url]) =>
+      String(url).includes("/oauth2/token")
+    ).length;
+  const setup = (tokenReply: () => Response) => {
+    vi.stubEnv("PB_CLIENT_ID", "a");
+    vi.stubEnv("PB_CLIENT_SECRET", "b");
+    const fetchMock = vi.fn(async (url: string) =>
+      url.includes("/oauth2/token") ? tokenReply() : reply({ id: "id" })
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    return fetchMock;
+  };
+
+  it("signs in once for calls in a row and at the same moment", async () => {
+    let n = 0;
+    const fetchMock = setup(() =>
+      reply({ access_token: `t${++n}`, expires_in: 3600 })
+    );
+    const [a, b] = await Promise.all([getPbToken(), getPbToken()]);
+    expect([a, b, await getPbToken()]).toEqual(["t1", "t1", "t1"]);
+    expect(signIns(fetchMock)).toBe(1);
+  });
+
+  it("signs in again a minute before expiry, and at most every 30 minutes", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    let n = 0;
+    const fetchMock = setup(() =>
+      reply({ access_token: `t${++n}`, expires_in: 300 })
+    );
+    expect(await getPbToken()).toBe("t1");
+    vi.advanceTimersByTime(239_000);
+    expect(await getPbToken()).toBe("t1");
+    vi.advanceTimersByTime(1_000);
+    expect(await getPbToken()).toBe("t2");
+
+    forgetPbToken();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => reply({ access_token: "long", expires_in: 86_400 }))
+    );
+    expect(await getPbToken()).toBe("long");
+    vi.advanceTimersByTime(29 * 60_000);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => reply({ access_token: "next" }))
+    );
+    expect(await getPbToken()).toBe("next");
+    expect(signIns(fetchMock)).toBe(2);
+  });
+
+  it("does not keep a failed sign-in", async () => {
+    let fail = true;
+    const fetchMock = setup(() =>
+      fail ? new Response("no", { status: 500 }) : reply({ access_token: "ok" })
+    );
+    await expect(getPbToken()).rejects.toThrow();
+    fail = false;
+    expect(await getPbToken()).toBe("ok");
+    expect(signIns(fetchMock)).toBe(2);
+  });
+
+  it("refuses a reply without a token", async () => {
+    setup(() => reply({}));
+    await expect(getPbToken()).rejects.toThrow();
+  });
+
+  it("forgets the token Practice Better answers 401 to", async () => {
+    vi.stubEnv("PB_CLIENT_ID", "a");
+    vi.stubEnv("PB_CLIENT_SECRET", "b");
+    let n = 0;
+    const fetchMock = vi.fn(async (url: string) =>
+      url.includes("/oauth2/token")
+        ? reply({ access_token: `t${++n}` })
+        : new Response("", { status: 401 })
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(fetchClientRecord("id")).rejects.toThrow("401");
+    // An older token's 401 does not drop the one held now.
+    forgetPbToken("someone-else");
+    expect(await getPbToken()).toBe("t2");
   });
 });
