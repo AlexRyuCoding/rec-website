@@ -61,8 +61,9 @@ interface Failure {
 const NOTE = "whitespace-pre-wrap [overflow-wrap:anywhere]";
 
 // One appointment. Every row is drawn the same way, whatever it costs and
-// whether it is paid: the owner reads the fee down one column, and only
-// the Paid pill says what differs.
+// whether it is paid, except a fee of exactly $0: that row is tinted red
+// and its fee is red and bold, so it is obvious to skip (owner's request,
+// 2026-12-21). "—" (fee not sent) is not $0 and is not tinted.
 //
 // A long note would take all the spare width and squeeze the name and the
 // service to a word a line. So, at every window width, the name and the
@@ -74,8 +75,14 @@ const NOTE = "whitespace-pre-wrap [overflow-wrap:anywhere]";
 function Row({ row }: { row: AppointmentRow }) {
   const paid = paymentLook(row.paymentStatus, row.prepaid);
   const insurance = row.insurance && insuranceLook(row.insurance.status);
+  const zeroFee = row.fee.cents === 0;
+  // Not trClass's hover on a $0 row: it would grey the red out under the
+  // pointer (two td backgrounds; the hover one wins).
+  const rowClass = zeroFee
+    ? "[&:last-child>td]:border-b-0 [&>td]:bg-ui-st-overtime-bg"
+    : trClass;
   return (
-    <tr className={`${trClass} align-top`}>
+    <tr className={`${rowClass} align-top`}>
       <td
         className={`${tdClass} whitespace-nowrap tabular-nums text-ui-text-2`}
       >
@@ -101,7 +108,9 @@ function Row({ row }: { row: AppointmentRow }) {
           "—"
         ) : (
           <>
-            <span className="whitespace-nowrap">
+            <span
+              className={`whitespace-nowrap ${zeroFee ? "font-semibold text-ui-st-overtime" : ""}`}
+            >
               {formatMoney(row.fee.cents)}
             </span>
             {row.fee.fromNote && (
