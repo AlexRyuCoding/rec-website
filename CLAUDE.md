@@ -1355,10 +1355,16 @@ src/app/api/admin/appointments/route.ts; wording and pill looks are
 src/app/admin/dashboard/appointment-look.ts.
 
 - EVERY row shows everything, the same way, whatever the fee and whether
-  it is paid (owner's decision). Nothing is hidden, dimmed, sorted,
-  grouped or highlighted by an amount: the fee is read down one column,
-  and that is the minutes saved. Only the Paid pill and the insurance
-  flag differ from row to row. Do not regress.
+  it is paid (owner's decision). Nothing is hidden, dimmed, sorted or
+  grouped by an amount: the fee is read down one column, and that is the
+  minutes saved. Only the Paid pill, the insurance flag and a $0 fee
+  differ from row to row. Do not regress.
+- A fee shown as exactly $0 (from Practice Better or "COPAY $0" in a
+  note) tints its whole row red and the "$0" is red and bold, so the row
+  is obvious to skip (owner's request, 2026-12-21). The tint is
+  st-overtime-bg with st-overtime text, so the look guard and the
+  contrast test hold. "—" (fee not sent) is unknown, never $0, and is
+  not tinted.
 - Fee (feeShown): the appointment's own fee when it is above $0. When it
   is $0 or was not sent, the co-pay written in THAT appointment's
   internal notes, newest note first, shown with "(from note)". Otherwise

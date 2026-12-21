@@ -1,9 +1,10 @@
 // What the Appointments tab says and how it looks, apart from the panel
 // (AppointmentsPanel.tsx). Pure.
 //
-// Only the Paid pill and the insurance flag differ from row to row: the
-// owner reads the fee down one column, so no row is coloured, dimmed or
-// sorted by what it costs or whether it is paid.
+// Only the Paid pill, the insurance flag and a $0 fee (a red row, drawn in
+// AppointmentsPanel.tsx) differ from row to row: the owner reads the fee
+// down one column, so no row is dimmed or sorted by what it costs or
+// whether it is paid.
 
 import type {
   InsuranceStatus,
